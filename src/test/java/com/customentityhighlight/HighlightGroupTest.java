@@ -3,6 +3,8 @@ package com.customentityhighlight;
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
 import java.awt.Color;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.lang.reflect.Type;
@@ -12,6 +14,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import net.runelite.client.config.Keybind;
 import org.junit.Test;
 
 public class HighlightGroupTest
@@ -37,11 +40,13 @@ public class HighlightGroupTest
 		group.setShowNames(true);
 		group.setLabelSource(LabelSource.MATCH);
 		group.setCustomLabel("Pickpocket");
+		group.setToggleKeybind(new Keybind(KeyEvent.VK_H, InputEvent.CTRL_DOWN_MASK));
 
 		List<HighlightGroup> loaded = gson.fromJson(gson.toJson(Collections.singletonList(group), GROUP_LIST_TYPE), GROUP_LIST_TYPE);
 
 		assertEquals(Collections.singletonList(group), loaded);
 		assertEquals(new Color(255, 128, 0, 200), loaded.get(0).getHighlightColorValue());
+		assertEquals(new Keybind(KeyEvent.VK_H, InputEvent.CTRL_DOWN_MASK), loaded.get(0).getToggleKeybind());
 	}
 
 	@Test
@@ -62,22 +67,26 @@ public class HighlightGroupTest
 	}
 
 	@Test
-	public void exportStringLeavesOutPanelState()
+	public void exportStringLeavesOutPanelStateAndKeybind()
 	{
 		HighlightGroup group = new HighlightGroup();
 		group.setEnabled(false);
 		group.setCollapsed(true);
 		group.setAdvancedExpanded(true);
+		group.setToggleKeybind(new Keybind(KeyEvent.VK_H, InputEvent.CTRL_DOWN_MASK));
 
 		String json = new String(Base64.getDecoder().decode(group.toExportString(gson)), StandardCharsets.UTF_8);
 		assertFalse(json.contains("\"enabled\""));
 		assertFalse(json.contains("\"collapsed\""));
 		assertFalse(json.contains("\"advancedExpanded\""));
+		assertFalse(json.contains("\"toggleKeyCode\""));
+		assertFalse(json.contains("\"toggleModifiers\""));
 
 		HighlightGroup imported = HighlightGroup.fromExportString(gson, group.toExportString(gson));
 		assertTrue(imported.isEnabled());
 		assertFalse(imported.isCollapsed());
 		assertFalse(imported.isAdvancedExpanded());
+		assertEquals(Keybind.NOT_SET, imported.getToggleKeybind());
 	}
 
 	@Test
@@ -124,6 +133,7 @@ public class HighlightGroupTest
 		assertEquals(2, group.getBorderWidth());
 		assertEquals(LabelSource.NAME, group.getLabelSourceOrDefault());
 		assertEquals(LabelPosition.ABOVE, group.getLabelPositionOrDefault());
+		assertEquals(Keybind.NOT_SET, group.getToggleKeybind());
 	}
 
 	@Test

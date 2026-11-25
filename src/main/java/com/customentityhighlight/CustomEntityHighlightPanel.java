@@ -20,6 +20,10 @@ import java.awt.datatransfer.StringSelection;
 import java.awt.datatransfer.UnsupportedFlavorException;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
+import java.awt.event.KeyAdapter;
+import java.awt.event.KeyEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.awt.geom.Line2D;
 import java.awt.geom.Path2D;
 import java.io.IOException;
@@ -46,6 +50,7 @@ import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingUtilities;
 import javax.swing.border.EmptyBorder;
 import javax.swing.text.JTextComponent;
+import net.runelite.client.config.Keybind;
 import net.runelite.client.ui.ColorScheme;
 import net.runelite.client.ui.DynamicGridLayout;
 import net.runelite.client.ui.FontManager;
@@ -154,6 +159,39 @@ class CustomEntityHighlightPanel extends PluginPanel
 		for (HighlightGroup group : groups)
 		{
 			group.setCollapsed(collapsed);
+		}
+		save();
+		rebuild();
+	}
+
+	/**
+	 * Returns the toggle keybind that the key event presses, or null if no group's does.
+	 */
+	Keybind findToggleKeybind(KeyEvent e)
+	{
+		for (HighlightGroup group : groups)
+		{
+			Keybind keybind = group.getToggleKeybind();
+			if (keybind.matches(e))
+			{
+				return keybind;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Turns every group with this toggle keybind on or off. Each group flips separately, so groups sharing a keybind
+	 * can swap with each other.
+	 */
+	void toggleGroups(Keybind keybind)
+	{
+		for (HighlightGroup group : groups)
+		{
+			if (group.getToggleKeybind().equals(keybind))
+			{
+				group.setEnabled(!group.isEnabled());
+			}
 		}
 		save();
 		rebuild();
@@ -362,7 +400,12 @@ class CustomEntityHighlightPanel extends PluginPanel
 			group.setLabelPosition((LabelPosition) labelPosition.getSelectedItem());
 			save();
 		});
-		advanced.addAll(addRow(body, row, "Position", labelPosition));
+		advanced.addAll(addRow(body, row++, "Position", labelPosition));
+
+		JButton toggleKey = keybindButton(group.getToggleKeybind(), group::setToggleKeybind);
+		toggleKey.setToolTipText("<html>Press this in game to turn the group on or off.<br>Click, then press a key "
+			+ "or combination, e.g. Ctrl+H. Clicking clears it.<br>Plain keys are also caught while typing in chat.</html>");
+		advanced.addAll(addRow(body, row, "Toggle", toggleKey));
 		card.add(body, BorderLayout.CENTER);
 
 		Runnable showAdvanced = () ->
@@ -594,6 +637,44 @@ class CustomEntityHighlightPanel extends PluginPanel
 			save();
 		});
 		return spinner;
+	}
+
+	/**
+	 * A button that clears the keybind when clicked, then records the next key or combination pressed while it has focus.
+	 */
+	private JButton keybindButton(Keybind initial, Consumer<Keybind> setter)
+	{
+		JButton button = new JButton(initial.toString());
+		button.setFocusPainted(false);
+		// Lets Tab be bound instead of moving focus
+		button.setFocusTraversalKeysEnabled(false);
+		Consumer<Keybind> set = keybind ->
+		{
+			button.setText(keybind.toString());
+			setter.accept(keybind);
+			save();
+		};
+		// A mouse listener rather than an action listener, so Space can be bound
+		button.addMouseListener(new MouseAdapter()
+		{
+			@Override
+			public void mouseReleased(MouseEvent e)
+			{
+				if (e.getButton() == MouseEvent.BUTTON1)
+				{
+					set.accept(Keybind.NOT_SET);
+				}
+			}
+		});
+		button.addKeyListener(new KeyAdapter()
+		{
+			@Override
+			public void keyPressed(KeyEvent e)
+			{
+				set.accept(new Keybind(e));
+			}
+		});
+		return button;
 	}
 
 	private ColorJButton colorButton(String title, Color initial, Consumer<Color> setter)

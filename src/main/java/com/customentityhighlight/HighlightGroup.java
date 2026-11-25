@@ -4,9 +4,11 @@ import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import java.awt.Color;
+import java.awt.event.KeyEvent;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import lombok.Data;
+import net.runelite.client.config.Keybind;
 
 /**
  * Which NPCs and objects to highlight (by menu option or name) and how to highlight them.
@@ -18,8 +20,10 @@ class HighlightGroup
 	static final int MIN_BORDER_WIDTH = 1;
 	static final int MAX_BORDER_WIDTH = 10;
 	static final int MAX_OUTLINE_FEATHER = 4;
-	// Left out of export strings; imported groups use the defaults
-	private static final String[] PANEL_STATE_FIELDS = {"enabled", "collapsed", "advancedExpanded"};
+	// Left out of export strings; imported groups use the defaults. The keybind is the user's own choice,
+	// so an imported group doesn't take a key they already use.
+	private static final String[] NOT_EXPORTED_FIELDS = {"enabled", "collapsed", "advancedExpanded",
+		"toggleKeyCode", "toggleModifiers"};
 
 	private String name = "New group";
 	private boolean enabled = true;
@@ -46,6 +50,9 @@ class HighlightGroup
 	// Text shown when labelSource is CUSTOM; blank uses the entity's name
 	private String customLabel = "";
 	private LabelPosition labelPosition = LabelPosition.ABOVE;
+	// Keybind that turns the group on and off in game, stored as Keybind's parts
+	private int toggleKeyCode = KeyEvent.VK_UNDEFINED;
+	private int toggleModifiers = 0;
 
 	Color getHighlightColorValue()
 	{
@@ -64,12 +71,12 @@ class HighlightGroup
 	}
 
 	/**
-	 * Encodes the group as Base64 JSON, for sharing as text. Panel state isn't included.
+	 * Encodes the group as Base64 JSON, for sharing as text. Panel state and the toggle keybind aren't included.
 	 */
 	String toExportString(Gson gson)
 	{
 		JsonObject json = gson.toJsonTree(this).getAsJsonObject();
-		for (String field : PANEL_STATE_FIELDS)
+		for (String field : NOT_EXPORTED_FIELDS)
 		{
 			json.remove(field);
 		}
@@ -78,7 +85,7 @@ class HighlightGroup
 
 	/**
 	 * Decodes a group from {@link #toExportString}. Whitespace is ignored. Returns null if the text isn't a group.
-	 * Panel state is reset to defaults, including in strings exported before it was left out.
+	 * Panel state and the toggle keybind are reset to defaults, including in strings exported before they were left out.
 	 */
 	static HighlightGroup fromExportString(Gson gson, String text)
 	{
@@ -96,6 +103,7 @@ class HighlightGroup
 				group.setEnabled(true);
 				group.setCollapsed(false);
 				group.setAdvancedExpanded(false);
+				group.setToggleKeybind(Keybind.NOT_SET);
 			}
 			return group;
 		}
@@ -104,6 +112,17 @@ class HighlightGroup
 			// Not Base64, or not a group's JSON
 			return null;
 		}
+	}
+
+	Keybind getToggleKeybind()
+	{
+		return new Keybind(toggleKeyCode, toggleModifiers);
+	}
+
+	void setToggleKeybind(Keybind keybind)
+	{
+		toggleKeyCode = keybind.getKeyCode();
+		toggleModifiers = keybind.getModifiers();
 	}
 
 	LabelSource getLabelSourceOrDefault()

@@ -5,6 +5,7 @@ import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
 import com.google.gson.reflect.TypeToken;
 import com.google.inject.Provides;
+import java.awt.event.KeyEvent;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.BitSet;
@@ -51,9 +52,12 @@ import net.runelite.api.events.WallObjectDespawned;
 import net.runelite.api.events.WallObjectSpawned;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
+import net.runelite.client.config.Keybind;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.events.ProfileChanged;
+import net.runelite.client.input.KeyListener;
+import net.runelite.client.input.KeyManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.ui.ClientToolbar;
@@ -105,8 +109,71 @@ public class CustomEntityHighlightPlugin extends Plugin
 	@Inject
 	private CustomEntityHighlightConfig config;
 
+	@Inject
+	private KeyManager keyManager;
+
 	private CustomEntityHighlightPanel panel;
 	private NavigationButton navigationButton;
+
+	/**
+	 * Turns groups on and off with their toggle keybinds. Goes through the panel, which holds the copies of the
+	 * groups that are saved. Key events arrive on the Swing thread, like the panel's edits.
+	 */
+	private final KeyListener toggleKeyListener = new KeyListener()
+	{
+		// The keybind being held, so key repeat doesn't toggle again until it's released
+		private Keybind held;
+		// Whether to swallow the typed character of a held non-modifier key, so it isn't typed into chat
+		private boolean consumingTyped;
+
+		@Override
+		public void keyTyped(KeyEvent e)
+		{
+			if (consumingTyped)
+			{
+				e.consume();
+			}
+		}
+
+		@Override
+		public void keyPressed(KeyEvent e)
+		{
+			Keybind keybind = panel != null ? panel.findToggleKeybind(e) : null;
+			if (keybind == null)
+			{
+				return;
+			}
+
+			if (!keybind.equals(held))
+			{
+				held = keybind;
+				panel.toggleGroups(keybind);
+			}
+			// Modifiers are left for the game, e.g. Shift for other plugins' shift-click options
+			if (Keybind.getModifierForKeyCode(e.getKeyCode()) == null)
+			{
+				consumingTyped = true;
+				e.consume();
+			}
+		}
+
+		@Override
+		public void keyReleased(KeyEvent e)
+		{
+			if (held != null && held.matches(e))
+			{
+				held = null;
+				consumingTyped = false;
+			}
+		}
+
+		@Override
+		public void focusLost()
+		{
+			held = null;
+			consumingTyped = false;
+		}
+	};
 
 	/**
 	 * The groups being drawn. Only touched on the client thread; the panel edits its own copies.
@@ -158,12 +225,14 @@ public class CustomEntityHighlightPlugin extends Plugin
 		clientToolbar.addNavigation(navigationButton);
 
 		overlayManager.add(overlay);
+		keyManager.registerKeyListener(toggleKeyListener);
 		clientThread.invoke(this::loadGroups);
 	}
 
 	@Override
 	protected void shutDown()
 	{
+		keyManager.unregisterKeyListener(toggleKeyListener);
 		overlayManager.remove(overlay);
 		clientToolbar.removeNavigation(navigationButton);
 		navigationButton = null;
