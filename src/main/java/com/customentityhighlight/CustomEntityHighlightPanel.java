@@ -6,13 +6,13 @@ import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.Dimension;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.GridLayout;
 import java.awt.Insets;
-import java.awt.Polygon;
 import java.awt.RenderingHints;
 import java.awt.Toolkit;
 import java.awt.datatransfer.DataFlavor;
@@ -24,7 +24,7 @@ import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.awt.geom.Line2D;
+import java.awt.geom.Ellipse2D;
 import java.awt.geom.Path2D;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -39,8 +39,10 @@ import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
+import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
 import javax.swing.JSpinner;
 import javax.swing.JTextArea;
@@ -70,6 +72,7 @@ class CustomEntityHighlightPanel extends PluginPanel
 	private static final Color CONTROL_BACKGROUND = ColorScheme.DARK_GRAY_COLOR;
 	// A darker shade of RuneLite's error red, so white text on it stays readable
 	private static final Color DELETE_BACKGROUND = ColorScheme.PROGRESS_ERROR_COLOR.darker();
+	private static final int KEBAB_BUTTON_WIDTH = 28;
 	// RuneLite's look and feel is FlatLaf, which draws a checkbox's box from these style keys rather than its background
 	private static final String CHECKBOX_STYLE = String.format("icon.background: #%1$06x; icon.selectedBackground: #%1$06x",
 		CONTROL_BACKGROUND.getRGB() & 0xFFFFFF);
@@ -238,7 +241,7 @@ class CustomEntityHighlightPanel extends PluginPanel
 		card.setBackground(ColorScheme.DARKER_GRAY_COLOR);
 		card.setBorder(new EmptyBorder(8, 8, 8, 8));
 
-		// Header: collapse toggle, enabled toggle, name, rename button and reorder arrows.
+		// Header: collapse toggle, enabled toggle, name, and a menu to rename and reorder.
 		// The enabled toggle is in the header so it stays usable while the group is collapsed.
 		JPanel header = new JPanel(new BorderLayout(4, 0));
 		header.setOpaque(false);
@@ -262,9 +265,10 @@ class CustomEntityHighlightPanel extends PluginPanel
 		headerToggles.add(enabled, BorderLayout.CENTER);
 		header.add(headerToggles, BorderLayout.WEST);
 
-		JButton rename = new JButton(new PencilIcon());
-		rename.setFocusPainted(false);
-		rename.setToolTipText("Rename this group");
+		// Kebab menu: rename and reorder
+		JPopupMenu menu = new JPopupMenu();
+
+		JMenuItem rename = new JMenuItem("Rename");
 		rename.addActionListener(e ->
 		{
 			Object input = JOptionPane.showInputDialog(this, "Group name:", "Rename group",
@@ -279,21 +283,27 @@ class CustomEntityHighlightPanel extends PluginPanel
 				save();
 			}
 		});
+		menu.add(rename);
 
-		JButton up = arrowButton(true, "Move up; later groups draw on top");
+		JMenuItem up = new JMenuItem("Move up");
+		up.setToolTipText("Later groups draw on top");
 		up.setEnabled(index > 0);
 		up.addActionListener(e -> moveGroup(index, index - 1));
+		menu.add(up);
 
-		JButton down = arrowButton(false, "Move down; later groups draw on top");
+		JMenuItem down = new JMenuItem("Move down");
+		down.setToolTipText("Later groups draw on top");
 		down.setEnabled(index < groups.size() - 1);
 		down.addActionListener(e -> moveGroup(index, index + 1));
+		menu.add(down);
 
-		JPanel headerButtons = new JPanel(new GridLayout(1, 3, 4, 0));
-		headerButtons.setOpaque(false);
-		headerButtons.add(rename);
-		headerButtons.add(up);
-		headerButtons.add(down);
-		header.add(headerButtons, BorderLayout.EAST);
+		JButton more = new JButton(new KebabIcon());
+		more.setFocusPainted(false);
+		more.setToolTipText("Rename or move this group");
+		// The dots are narrow, so widen the button to give it a reasonable click target
+		more.setPreferredSize(new Dimension(KEBAB_BUTTON_WIDTH, more.getPreferredSize().height));
+		more.addActionListener(e -> menu.show(more, 0, more.getHeight()));
+		header.add(more, BorderLayout.EAST);
 		card.add(header, BorderLayout.NORTH);
 
 		// Body: matching and appearance settings
@@ -707,20 +717,14 @@ class CustomEntityHighlightPanel extends PluginPanel
 		return button;
 	}
 
-	private static JButton arrowButton(boolean up, String tooltip)
-	{
-		JButton button = new JButton(new ArrowIcon(up));
-		button.setFocusPainted(false);
-		button.setToolTipText(tooltip);
-		return button;
-	}
-
 	/**
-	 * A small pencil, drawn in the button's text color.
+	 * Three dots stacked vertically, drawn in the button's text color.
 	 */
-	private static class PencilIcon implements Icon
+	private static class KebabIcon implements Icon
 	{
-		private static final int SIZE = 11;
+		private static final int WIDTH = 3;
+		private static final int HEIGHT = 11;
+		private static final float DOT = 2.6f;
 
 		@Override
 		public void paintIcon(Component c, Graphics g, int x, int y)
@@ -730,30 +734,25 @@ class CustomEntityHighlightPanel extends PluginPanel
 			g2.setColor(c.isEnabled() ? c.getForeground() : ColorScheme.MEDIUM_GRAY_COLOR);
 			g2.translate(x, y);
 
-			// Body, running from the bottom-left tip up to the top-right end
-			g2.setStroke(new BasicStroke(2.5f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER));
-			g2.draw(new Line2D.Float(3.5f, 7.5f, 9.5f, 1.5f));
-
-			// Tip
-			Path2D.Float tip = new Path2D.Float();
-			tip.moveTo(0.5f, 10.5f);
-			tip.lineTo(1.8f, 6.4f);
-			tip.lineTo(4.6f, 9.2f);
-			tip.closePath();
-			g2.fill(tip);
+			float left = (WIDTH - DOT) / 2;
+			float gap = (HEIGHT - 3 * DOT) / 2;
+			for (int i = 0; i < 3; i++)
+			{
+				g2.fill(new Ellipse2D.Float(left, i * (DOT + gap), DOT, DOT));
+			}
 			g2.dispose();
 		}
 
 		@Override
 		public int getIconWidth()
 		{
-			return SIZE;
+			return WIDTH;
 		}
 
 		@Override
 		public int getIconHeight()
 		{
-			return SIZE;
+			return HEIGHT;
 		}
 	}
 
@@ -808,46 +807,6 @@ class CustomEntityHighlightPanel extends PluginPanel
 		public int getIconHeight()
 		{
 			return SIZE;
-		}
-	}
-
-	/**
-	 * A small triangle pointing up or down, drawn in the button's text color. The RuneScape font has no arrow glyphs.
-	 */
-	private static class ArrowIcon implements Icon
-	{
-		private static final int WIDTH = 9;
-		private static final int HEIGHT = 5;
-
-		private final boolean up;
-
-		private ArrowIcon(boolean up)
-		{
-			this.up = up;
-		}
-
-		@Override
-		public void paintIcon(Component c, Graphics g, int x, int y)
-		{
-			Graphics2D g2 = (Graphics2D) g.create();
-			g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-			g2.setColor(c.isEnabled() ? c.getForeground() : ColorScheme.MEDIUM_GRAY_COLOR);
-			int tipY = up ? y : y + HEIGHT;
-			int baseY = up ? y + HEIGHT : y;
-			g2.fill(new Polygon(new int[]{x, x + WIDTH / 2, x + WIDTH}, new int[]{baseY, tipY, baseY}, 3));
-			g2.dispose();
-		}
-
-		@Override
-		public int getIconWidth()
-		{
-			return WIDTH;
-		}
-
-		@Override
-		public int getIconHeight()
-		{
-			return HEIGHT;
 		}
 	}
 }
