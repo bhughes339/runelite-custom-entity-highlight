@@ -71,7 +71,7 @@ class CustomEntityHighlightPanel extends PluginPanel
 	// Slightly lighter than the group cards, so fields and buttons stand out from them
 	private static final Color CONTROL_BACKGROUND = ColorScheme.DARK_GRAY_COLOR;
 	// A darker shade of RuneLite's error red, so white text on it stays readable
-	private static final Color DELETE_BACKGROUND = ColorScheme.PROGRESS_ERROR_COLOR.darker();
+	private static final Color DELETE_FOREGROUND = ColorScheme.PROGRESS_ERROR_COLOR;
 	private static final int KEBAB_BUTTON_WIDTH = 28;
 	// RuneLite's look and feel is FlatLaf, which draws a checkbox's box from these style keys rather than its background
 	private static final String CHECKBOX_STYLE = String.format("icon.background: #%1$06x; icon.selectedBackground: #%1$06x",
@@ -241,7 +241,7 @@ class CustomEntityHighlightPanel extends PluginPanel
 		card.setBackground(ColorScheme.DARKER_GRAY_COLOR);
 		card.setBorder(new EmptyBorder(8, 8, 8, 8));
 
-		// Header: collapse toggle, enabled toggle, name, and a menu to rename and reorder.
+		// Header: collapse toggle, enabled toggle, name, and a menu to rename, export, reorder and delete.
 		// The enabled toggle is in the header so it stays usable while the group is collapsed.
 		JPanel header = new JPanel(new BorderLayout(4, 0));
 		header.setOpaque(false);
@@ -265,7 +265,7 @@ class CustomEntityHighlightPanel extends PluginPanel
 		headerToggles.add(enabled, BorderLayout.CENTER);
 		header.add(headerToggles, BorderLayout.WEST);
 
-		// Kebab menu: rename and reorder
+		// Kebab menu
 		JPopupMenu menu = new JPopupMenu();
 
 		JMenuItem rename = new JMenuItem("Rename");
@@ -285,6 +285,12 @@ class CustomEntityHighlightPanel extends PluginPanel
 		});
 		menu.add(rename);
 
+		JMenuItem export = new JMenuItem("Export");
+		export.setToolTipText("Copy this highlight to the clipboard, to share or import later");
+		export.addActionListener(e -> exportGroup(group));
+		menu.add(export);
+		menu.addSeparator();
+
 		JMenuItem up = new JMenuItem("Move up");
 		up.setToolTipText("Later highlights draw on top");
 		up.setEnabled(index > 0);
@@ -296,10 +302,26 @@ class CustomEntityHighlightPanel extends PluginPanel
 		down.setEnabled(index < groups.size() - 1);
 		down.addActionListener(e -> moveGroup(index, index + 1));
 		menu.add(down);
+		menu.addSeparator();
+
+		JMenuItem delete = new JMenuItem("Delete");
+		delete.setForeground(DELETE_FOREGROUND);
+		delete.addActionListener(e ->
+		{
+			int confirm = JOptionPane.showConfirmDialog(this,
+				"Delete the highlight \"" + group.getName() + "\"?", "Delete highlight", JOptionPane.YES_NO_OPTION);
+			if (confirm == JOptionPane.YES_OPTION)
+			{
+				groups.remove(index);
+				save();
+				rebuild();
+			}
+		});
+		menu.add(delete);
 
 		JButton more = new JButton(new KebabIcon());
 		more.setFocusPainted(false);
-		more.setToolTipText("Rename or move this highlight");
+		more.setToolTipText("Rename, export, move or delete this highlight");
 		// The dots are narrow, so widen the button to give it a reasonable click target
 		more.setPreferredSize(new Dimension(KEBAB_BUTTON_WIDTH, more.getPreferredSize().height));
 		more.addActionListener(e -> menu.show(more, 0, more.getHeight()));
@@ -474,33 +496,7 @@ class CustomEntityHighlightPanel extends PluginPanel
 			save();
 		});
 
-		// Footer: export and delete
-		JPanel groupActions = new JPanel(new GridLayout(1, 2, 4, 0));
-		groupActions.setOpaque(false);
-
-		JButton export = actionButton("Export", "Copy this highlight to the clipboard, to share or import later");
-		export.addActionListener(e -> exportGroup(group));
-		groupActions.add(export);
-
-		JButton delete = actionButton("Delete", "Delete this highlight");
-		delete.addActionListener(e ->
-		{
-			int confirm = JOptionPane.showConfirmDialog(this,
-				"Delete the highlight \"" + group.getName() + "\"?", "Delete highlight", JOptionPane.YES_NO_OPTION);
-			if (confirm == JOptionPane.YES_OPTION)
-			{
-				groups.remove(index);
-				save();
-				rebuild();
-			}
-		});
-		groupActions.add(delete);
-		card.add(groupActions, BorderLayout.SOUTH);
-
 		lightenControls(card);
-		// After lightening, which would otherwise replace the red
-		delete.setBackground(DELETE_BACKGROUND);
-		delete.setForeground(Color.WHITE);
 		return card;
 	}
 
@@ -726,15 +722,6 @@ class CustomEntityHighlightPanel extends PluginPanel
 			});
 			picker.setVisible(true);
 		});
-		return button;
-	}
-
-	private static JButton actionButton(String text, String tooltip)
-	{
-		JButton button = new JButton(text);
-		button.setFocusPainted(false);
-		button.setFont(FontManager.getRunescapeSmallFont());
-		button.setToolTipText(tooltip);
 		return button;
 	}
 
