@@ -9,6 +9,7 @@ import java.awt.Shape;
 import java.awt.geom.Area;
 import java.util.BitSet;
 import java.util.List;
+import java.util.function.Function;
 import java.util.regex.MatchResult;
 import javax.inject.Inject;
 import net.runelite.api.Client;
@@ -26,6 +27,7 @@ import net.runelite.api.TileObject;
 import net.runelite.api.WallObject;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.LocalPoint;
+import net.runelite.client.game.NPCManager;
 import net.runelite.client.ui.overlay.Overlay;
 import net.runelite.client.ui.overlay.OverlayLayer;
 import net.runelite.client.ui.overlay.OverlayPosition;
@@ -43,14 +45,16 @@ class CustomEntityHighlightOverlay extends Overlay
 	private final Client client;
 	private final CustomEntityHighlightPlugin plugin;
 	private final ModelOutlineRenderer modelOutlineRenderer;
+	private final NPCManager npcManager;
 
 	@Inject
 	private CustomEntityHighlightOverlay(Client client, CustomEntityHighlightPlugin plugin,
-		ModelOutlineRenderer modelOutlineRenderer)
+		ModelOutlineRenderer modelOutlineRenderer, NPCManager npcManager)
 	{
 		this.client = client;
 		this.plugin = plugin;
 		this.modelOutlineRenderer = modelOutlineRenderer;
+		this.npcManager = npcManager;
 		setPosition(OverlayPosition.DYNAMIC);
 		setLayer(OverlayLayer.ABOVE_SCENE);
 	}
@@ -100,7 +104,7 @@ class CustomEntityHighlightOverlay extends Overlay
 			{
 				GroupStyle labelStyle = styles[labelGroup];
 				MatchResult match = labelStyle.usesMatch ? plugin.getMatch(labelGroup, comp) : null;
-				String name = label(labelStyle, comp.getName(), match);
+				String name = label(labelStyle, comp.getName(), match, variable -> npcVariable(npc, comp, variable));
 				int zOffset = labelZOffset(labelStyle.labelPosition, npc.getLogicalHeight());
 				renderName(graphics, npc.getCanvasTextLocation(graphics, name, zOffset), name, labelStyle);
 			}
@@ -141,7 +145,9 @@ class CustomEntityHighlightOverlay extends Overlay
 			{
 				GroupStyle labelStyle = styles[labelGroup];
 				MatchResult match = labelStyle.usesMatch ? plugin.getMatch(labelGroup, comp) : null;
-				String name = label(labelStyle, comp.getName(), match);
+				// Objects only have a name; their other variables show nothing
+				String name = label(labelStyle, comp.getName(), match,
+					variable -> variable == LabelVariable.NAME ? Text.removeTags(comp.getName()) : null);
 				int zOffset = labelZOffset(labelStyle.labelPosition, getModelHeight(object));
 				renderName(graphics, object.getCanvasTextLocation(graphics, name, zOffset), name, labelStyle);
 			}
@@ -302,7 +308,8 @@ class CustomEntityHighlightOverlay extends Overlay
 	/**
 	 * Returns the text to draw above an entity, falling back to its name when the chosen text is missing or blank.
 	 */
-	private static String label(GroupStyle style, String name, MatchResult match)
+	private static String label(GroupStyle style, String name, MatchResult match,
+		Function<LabelVariable, String> variables)
 	{
 		switch (style.labelSource)
 		{
@@ -313,21 +320,94 @@ class CustomEntityHighlightOverlay extends Overlay
 				}
 				break;
 			case CUSTOM:
-				if (style.customLabel != null && !style.usesMatch)
+				if (style.customLabel == null || (style.usesMatch && match == null))
+				{
+					break;
+				}
+				if (!style.usesMatch && !style.usesVariables)
 				{
 					return style.customLabel;
 				}
-				if (match != null)
+
+				String expanded = GroupMatcher.expandLabel(style.customLabel, match, variables);
+				if (!expanded.trim().isEmpty())
 				{
-					String expanded = GroupMatcher.expandLabel(style.customLabel, match);
-					if (!expanded.trim().isEmpty())
-					{
-						return expanded;
-					}
+					return expanded;
 				}
 				break;
 		}
 		return Text.removeTags(name);
+	}
+
+	/**
+	 * Returns an NPC's value of a label variable, or null if it has none right now.
+	 */
+	private String npcVariable(NPC npc, NPCComposition comp, LabelVariable variable)
+	{
+		switch (variable)
+		{
+			case NAME:
+				return Text.removeTags(comp.getName());
+			case LEVEL:
+				return String.valueOf(comp.getCombatLevel());
+			case INDEX:
+				return String.valueOf(npc.getIndex());
+			case HEALTH:
+			{
+				// The client only knows the health bar's fill, so scale the NPC's known max health by it
+				Integer maxHealth = npcManager.getHealth(comp.getId());
+				int health = maxHealth != null ? estimateHealth(npc.getHealthRatio(), npc.getHealthScale(), maxHealth) : -1;
+				return health >= 0 ? String.valueOf(health) : null;
+			}
+			case HEALTH_PERCENT:
+			{
+				int percent = healthPercent(npc.getHealthRatio(), npc.getHealthScale());
+				return percent >= 0 ? percent + "%" : null;
+			}
+			case SIZE:
+				return String.valueOf(comp.getSize());
+			default:
+				return null;
+		}
+	}
+
+	/**
+	 * Returns the percentage of a health bar that is filled, rounded up so a living NPC never shows 0%, or -1 if no
+	 * health bar is showing.
+	 */
+	static int healthPercent(int ratio, int scale)
+	{
+		if (ratio < 0 || scale <= 0)
+		{
+			return -1;
+		}
+		return (100 * ratio + scale - 1) / scale;
+	}
+
+	/**
+	 * Returns the health that a health bar filled to ratio out of scale most likely shows, for an NPC with the given
+	 * max health, or -1 if no health bar is showing. This is the middle of the range of health values the client
+	 * would draw as that fill, the same way the Opponent Information plugin works it out.
+	 */
+	static int estimateHealth(int ratio, int scale, int maxHealth)
+	{
+		if (ratio < 0 || scale <= 0)
+		{
+			return -1;
+		}
+		if (ratio == 0)
+		{
+			return 0;
+		}
+		if (scale == 1)
+		{
+			return maxHealth;
+		}
+
+		// Any health left gives at least one pixel, and only full health gives a full bar
+		int minHealth = ratio > 1 ? (maxHealth * (ratio - 1) + scale - 2) / (scale - 1) : 1;
+		int maxHealthForRatio = Math.min((maxHealth * ratio - 1) / (scale - 1), maxHealth);
+		return (minHealth + maxHealthForRatio + 1) / 2;
 	}
 
 	/**
@@ -393,7 +473,7 @@ class CustomEntityHighlightOverlay extends Overlay
 			default:
 				break;
 		}
-		OverlayUtil.renderTextLocation(graphics, location, name, style.color);
+		OverlayUtil.renderTextLocation(graphics, location, name, style.labelColor);
 	}
 
 	/**
@@ -410,10 +490,13 @@ class CustomEntityHighlightOverlay extends Overlay
 		private final BasicStroke stroke;
 		private final LabelSource labelSource;
 		private final LabelPosition labelPosition;
+		private final Color labelColor;
 		// Null when the custom label is blank
 		private final String customLabel;
 		// Whether the label is built from the group's match: Match labels, and Custom labels with $ references
 		private final boolean usesMatch;
+		// Whether a Custom label has {} variables
+		private final boolean usesVariables;
 
 		private GroupStyle(HighlightGroup group)
 		{
@@ -427,9 +510,12 @@ class CustomEntityHighlightOverlay extends Overlay
 			stroke = new BasicStroke(width);
 			labelSource = group.getLabelSourceOrDefault();
 			labelPosition = group.getLabelPositionOrDefault();
+			labelColor = group.isUseLabelColor() ? group.getLabelColorValue() : color;
 			customLabel = Strings.emptyToNull(group.getCustomLabel());
 			usesMatch = labelSource == LabelSource.MATCH
 				|| (labelSource == LabelSource.CUSTOM && customLabel != null && GroupMatcher.hasLabelReferences(customLabel));
+			usesVariables = labelSource == LabelSource.CUSTOM && customLabel != null
+				&& GroupMatcher.hasLabelVariables(customLabel);
 		}
 	}
 }

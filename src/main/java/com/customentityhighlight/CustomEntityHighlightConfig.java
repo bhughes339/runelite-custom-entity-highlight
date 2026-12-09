@@ -15,8 +15,8 @@ public interface CustomEntityHighlightConfig extends Config
 	 */
 	@ConfigItem(
 		keyName = GROUPS_KEY,
-		name = "Highlight groups",
-		description = "Highlight groups, edited in the Custom Entity Highlight side panel",
+		name = "Highlights",
+		description = "Highlights, edited in the Custom Entity Highlight side panel",
 		hidden = true
 	)
 	default String groups()

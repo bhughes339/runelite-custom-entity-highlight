@@ -40,12 +40,15 @@ public class HighlightGroupTest
 		group.setShowNames(true);
 		group.setLabelSource(LabelSource.MATCH);
 		group.setCustomLabel("Pickpocket");
+		group.setUseLabelColor(true);
+		group.setLabelColor(Color.YELLOW.getRGB());
 		group.setToggleKeybind(new Keybind(KeyEvent.VK_H, InputEvent.CTRL_DOWN_MASK));
 
 		List<HighlightGroup> loaded = gson.fromJson(gson.toJson(Collections.singletonList(group), GROUP_LIST_TYPE), GROUP_LIST_TYPE);
 
 		assertEquals(Collections.singletonList(group), loaded);
 		assertEquals(new Color(255, 128, 0, 200), loaded.get(0).getHighlightColorValue());
+		assertEquals(Color.YELLOW, loaded.get(0).getLabelColorValue());
 		assertEquals(new Keybind(KeyEvent.VK_H, InputEvent.CTRL_DOWN_MASK), loaded.get(0).getToggleKeybind());
 	}
 

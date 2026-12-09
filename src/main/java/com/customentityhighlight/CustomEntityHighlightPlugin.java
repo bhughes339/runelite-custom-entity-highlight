@@ -475,7 +475,7 @@ public class CustomEntityHighlightPlugin extends Plugin
 		}
 		catch (JsonParseException e)
 		{
-			log.warn("Unable to parse saved highlight groups", e);
+			log.warn("Unable to parse saved highlights", e);
 		}
 		return new ArrayList<>();
 	}

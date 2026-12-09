@@ -25,7 +25,7 @@ class HighlightGroup
 	private static final String[] NOT_EXPORTED_FIELDS = {"enabled", "collapsed", "advancedExpanded",
 		"toggleKeyCode", "toggleModifiers"};
 
-	private String name = "New group";
+	private String name = "New highlight";
 	private boolean enabled = true;
 	// Whether the panel hides this group's settings
 	private boolean collapsed = false;
@@ -50,6 +50,9 @@ class HighlightGroup
 	// Text shown when labelSource is CUSTOM; blank uses the entity's name
 	private String customLabel = "";
 	private LabelPosition labelPosition = LabelPosition.ABOVE;
+	// Whether labels are drawn in labelColor; otherwise they use highlightColor
+	private boolean useLabelColor = false;
+	private int labelColor = Color.WHITE.getRGB();
 	// Keybind that turns the group on and off in game, stored as Keybind's parts
 	private int toggleKeyCode = KeyEvent.VK_UNDEFINED;
 	private int toggleModifiers = 0;
@@ -62,6 +65,11 @@ class HighlightGroup
 	Color getFillColorValue()
 	{
 		return new Color(fillColor, true);
+	}
+
+	Color getLabelColorValue()
+	{
+		return new Color(labelColor, true);
 	}
 
 	HighlightStyle getStyleOrDefault()

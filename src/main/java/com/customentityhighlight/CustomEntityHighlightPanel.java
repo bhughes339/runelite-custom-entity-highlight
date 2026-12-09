@@ -100,7 +100,7 @@ class CustomEntityHighlightPanel extends PluginPanel
 		title.setForeground(Color.WHITE);
 		header.add(title, BorderLayout.NORTH);
 
-		JButton addButton = new JButton("Add group");
+		JButton addButton = new JButton("Add highlight");
 		addButton.setFocusPainted(false);
 		addButton.addActionListener(e ->
 		{
@@ -109,19 +109,19 @@ class CustomEntityHighlightPanel extends PluginPanel
 			rebuild();
 		});
 
-		JButton importButton = new JButton("Import group");
+		JButton importButton = new JButton("Import highlight");
 		importButton.setFocusPainted(false);
-		importButton.setToolTipText("Add a group copied with a group's Export button");
+		importButton.setToolTipText("Add a highlight copied with a highlight's Export button");
 		importButton.addActionListener(e -> importGroup());
 
 		JButton expandAllButton = new JButton("Expand all");
 		expandAllButton.setFocusPainted(false);
-		expandAllButton.setToolTipText("Show every group's settings");
+		expandAllButton.setToolTipText("Show every highlight's settings");
 		expandAllButton.addActionListener(e -> setAllCollapsed(false));
 
 		JButton collapseAllButton = new JButton("Collapse all");
 		collapseAllButton.setFocusPainted(false);
-		collapseAllButton.setToolTipText("Hide every group's settings");
+		collapseAllButton.setToolTipText("Hide every highlight's settings");
 		collapseAllButton.addActionListener(e -> setAllCollapsed(true));
 
 		JPanel headerButtons = new JPanel(new GridLayout(2, 2, 4, 4));
@@ -218,8 +218,8 @@ class CustomEntityHighlightPanel extends PluginPanel
 		HighlightGroup group = HighlightGroup.fromExportString(gson, text);
 		if (group == null)
 		{
-			JOptionPane.showMessageDialog(this, "The clipboard doesn't contain an exported highlight group.",
-				"Import group", JOptionPane.WARNING_MESSAGE);
+			JOptionPane.showMessageDialog(this, "The clipboard doesn't contain an exported highlight.",
+				"Import highlight", JOptionPane.WARNING_MESSAGE);
 			return;
 		}
 
@@ -231,8 +231,8 @@ class CustomEntityHighlightPanel extends PluginPanel
 	private void exportGroup(HighlightGroup group)
 	{
 		Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(group.toExportString(gson)), null);
-		JOptionPane.showMessageDialog(this, "Copied the group \"" + group.getName() + "\" to the clipboard. "
-			+ "Use Import group to add it.", "Export group", JOptionPane.INFORMATION_MESSAGE);
+		JOptionPane.showMessageDialog(this, "Copied the highlight \"" + group.getName() + "\" to the clipboard. "
+			+ "Use Import highlight to add it.", "Export highlight", JOptionPane.INFORMATION_MESSAGE);
 	}
 
 	private JPanel createGroupPanel(HighlightGroup group, int index)
@@ -256,7 +256,7 @@ class CustomEntityHighlightPanel extends PluginPanel
 		header.add(name, BorderLayout.CENTER);
 
 		JCheckBox enabled = checkBox(null, group.isEnabled(), group::setEnabled);
-		enabled.setToolTipText("Enable or disable this group");
+		enabled.setToolTipText("Enable or disable this highlight");
 		enabled.addActionListener(e -> name.setForeground(enabled.isSelected() ? Color.WHITE : ColorScheme.MEDIUM_GRAY_COLOR));
 
 		JPanel headerToggles = new JPanel(new BorderLayout(4, 0));
@@ -271,7 +271,7 @@ class CustomEntityHighlightPanel extends PluginPanel
 		JMenuItem rename = new JMenuItem("Rename");
 		rename.addActionListener(e ->
 		{
-			Object input = JOptionPane.showInputDialog(this, "Group name:", "Rename group",
+			Object input = JOptionPane.showInputDialog(this, "Highlight name:", "Rename highlight",
 				JOptionPane.PLAIN_MESSAGE, null, null, group.getName());
 			// Null when cancelled; a blank name keeps the old one
 			String newName = input != null ? input.toString().trim() : "";
@@ -286,20 +286,20 @@ class CustomEntityHighlightPanel extends PluginPanel
 		menu.add(rename);
 
 		JMenuItem up = new JMenuItem("Move up");
-		up.setToolTipText("Later groups draw on top");
+		up.setToolTipText("Later highlights draw on top");
 		up.setEnabled(index > 0);
 		up.addActionListener(e -> moveGroup(index, index - 1));
 		menu.add(up);
 
 		JMenuItem down = new JMenuItem("Move down");
-		down.setToolTipText("Later groups draw on top");
+		down.setToolTipText("Later highlights draw on top");
 		down.setEnabled(index < groups.size() - 1);
 		down.addActionListener(e -> moveGroup(index, index + 1));
 		menu.add(down);
 
 		JButton more = new JButton(new KebabIcon());
 		more.setFocusPainted(false);
-		more.setToolTipText("Rename or move this group");
+		more.setToolTipText("Rename or move this highlight");
 		// The dots are narrow, so widen the button to give it a reasonable click target
 		more.setPreferredSize(new Dimension(KEBAB_BUTTON_WIDTH, more.getPreferredSize().height));
 		more.addActionListener(e -> menu.show(more, 0, more.getHeight()));
@@ -384,7 +384,10 @@ class CustomEntityHighlightPanel extends PluginPanel
 
 		JTextField customLabel = new JTextField(group.getCustomLabel());
 		customLabel.setToolTipText("<html>Text shown when Label is Custom. Leave blank to show the entity's name.<br>"
-			+ "$1 to $9 show what a matching regex entry's groups captured, and $0 the whole matched text.</html>");
+			+ "$1 to $9 show what a matching regex entry's groups captured, and $0 the whole matched text.<br>"
+			+ "{name}, {level}, {index}, {hp}, {hp%} and {size} show an NPC's name, combat level, scene index,<br>"
+			+ "health, health percent and size in tiles. Health shows only while its health bar does.<br>"
+			+ "Objects only have {name}.</html>");
 		customLabel.setEnabled(group.getLabelSourceOrDefault() == LabelSource.CUSTOM);
 		onCommit(customLabel, text -> group.setCustomLabel(text.trim()));
 
@@ -412,8 +415,26 @@ class CustomEntityHighlightPanel extends PluginPanel
 		});
 		advanced.addAll(addRow(body, row++, "Position", labelPosition));
 
+		// Unchecked, labels use the highlight color and the button is only kept for when it's checked again
+		ColorJButton labelColor = colorButton("Label color", group.getLabelColorValue(),
+			color -> group.setLabelColor(color.getRGB()));
+		labelColor.setEnabled(group.isUseLabelColor());
+		JCheckBox useLabelColor = checkBox(null, group.isUseLabelColor(), selected ->
+		{
+			group.setUseLabelColor(selected);
+			labelColor.setEnabled(selected);
+		});
+		String labelColorTip = "Draw labels in their own color instead of the highlight color";
+		useLabelColor.setToolTipText(labelColorTip);
+		labelColor.setToolTipText(labelColorTip);
+		JPanel labelColorRow = new JPanel(new BorderLayout(4, 0));
+		labelColorRow.setOpaque(false);
+		labelColorRow.add(useLabelColor, BorderLayout.WEST);
+		labelColorRow.add(labelColor, BorderLayout.CENTER);
+		advanced.addAll(addRow(body, row++, "Color", labelColorRow));
+
 		JButton toggleKey = keybindButton(group.getToggleKeybind(), group::setToggleKeybind);
-		toggleKey.setToolTipText("<html>Press this in game to turn the group on or off.<br>Click, then press a key "
+		toggleKey.setToolTipText("<html>Press this in game to turn the highlight on or off.<br>Click, then press a key "
 			+ "or combination, e.g. Ctrl+H. Clicking clears it.<br>Plain keys are also caught while typing in chat.</html>");
 		advanced.addAll(addRow(body, row, "Toggle", toggleKey));
 		card.add(body, BorderLayout.CENTER);
@@ -441,7 +462,7 @@ class CustomEntityHighlightPanel extends PluginPanel
 		{
 			body.setVisible(!group.isCollapsed());
 			collapse.setIcon(new ChevronIcon(!group.isCollapsed()));
-			collapse.setToolTipText(group.isCollapsed() ? "Show this group's settings" : "Hide this group's settings");
+			collapse.setToolTipText(group.isCollapsed() ? "Show this highlight's settings" : "Hide this highlight's settings");
 		};
 		showCollapsed.run();
 		collapse.addActionListener(e ->
@@ -457,15 +478,15 @@ class CustomEntityHighlightPanel extends PluginPanel
 		JPanel groupActions = new JPanel(new GridLayout(1, 2, 4, 0));
 		groupActions.setOpaque(false);
 
-		JButton export = actionButton("Export", "Copy this group to the clipboard, to share or import later");
+		JButton export = actionButton("Export", "Copy this highlight to the clipboard, to share or import later");
 		export.addActionListener(e -> exportGroup(group));
 		groupActions.add(export);
 
-		JButton delete = actionButton("Delete", "Delete this group");
+		JButton delete = actionButton("Delete", "Delete this highlight");
 		delete.addActionListener(e ->
 		{
 			int confirm = JOptionPane.showConfirmDialog(this,
-				"Delete the group \"" + group.getName() + "\"?", "Delete group", JOptionPane.YES_NO_OPTION);
+				"Delete the highlight \"" + group.getName() + "\"?", "Delete highlight", JOptionPane.YES_NO_OPTION);
 			if (confirm == JOptionPane.YES_OPTION)
 			{
 				groups.remove(index);
