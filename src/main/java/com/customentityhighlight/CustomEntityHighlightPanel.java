@@ -72,7 +72,11 @@ class CustomEntityHighlightPanel extends PluginPanel
 	private static final Color CONTROL_BACKGROUND = ColorScheme.DARK_GRAY_COLOR;
 	// A darker shade of RuneLite's error red, so white text on it stays readable
 	private static final Color DELETE_FOREGROUND = ColorScheme.PROGRESS_ERROR_COLOR;
-	private static final int KEBAB_BUTTON_WIDTH = 28;
+	// Width and height of the chevron and kebab buttons, so the narrow kebab still has a reasonable click target
+	private static final int ICON_BUTTON_SIZE = 20;
+	// FlatLaf client property and value for a button with no border or background until hovered
+	private static final String BUTTON_TYPE = "JButton.buttonType";
+	private static final String FLAT_BUTTON_TYPE = "toolBarButton";
 	// RuneLite's look and feel is FlatLaf, which draws a checkbox's box from these style keys rather than its background
 	private static final String CHECKBOX_STYLE = String.format("icon.background: #%1$06x; icon.selectedBackground: #%1$06x",
 		CONTROL_BACKGROUND.getRGB() & 0xFFFFFF);
@@ -80,7 +84,7 @@ class CustomEntityHighlightPanel extends PluginPanel
 	private final CustomEntityHighlightPlugin plugin;
 	private final ColorPickerManager colorPickerManager;
 	private final Gson gson;
-	private final JPanel groupsContainer = new JPanel(new DynamicGridLayout(0, 1, 0, 8));
+	private final JPanel groupsContainer = new JPanel(new DynamicGridLayout(0, 1, 0, 4));
 
 	private List<HighlightGroup> groups;
 
@@ -237,17 +241,19 @@ class CustomEntityHighlightPanel extends PluginPanel
 
 	private JPanel createGroupPanel(HighlightGroup group, int index)
 	{
-		JPanel card = new JPanel(new BorderLayout(0, 6));
+		// No vertical gap: BorderLayout leaves it below the header even while the body is hidden, which pushes a
+		// collapsed card's header off center. The body's own border spaces it from the header instead.
+		JPanel card = new JPanel(new BorderLayout());
 		card.setBackground(ColorScheme.DARKER_GRAY_COLOR);
-		card.setBorder(new EmptyBorder(8, 8, 8, 8));
+		// The header's flat buttons have space inside them, so the sides get a little more than above and below
+		card.setBorder(new EmptyBorder(4, 6, 4, 6));
 
 		// Header: collapse toggle, enabled toggle, name, and a menu to rename, export, reorder and delete.
 		// The enabled toggle is in the header so it stays usable while the group is collapsed.
-		JPanel header = new JPanel(new BorderLayout(4, 0));
+		JPanel header = new JPanel(new BorderLayout(2, 0));
 		header.setOpaque(false);
 
-		JButton collapse = new JButton();
-		collapse.setFocusPainted(false);
+		JButton collapse = iconButton(null);
 
 		// Long names are cut off with "...", so the tooltip shows the whole name
 		JLabel name = new JLabel(group.getName());
@@ -259,7 +265,7 @@ class CustomEntityHighlightPanel extends PluginPanel
 		enabled.setToolTipText("Enable or disable this highlight");
 		enabled.addActionListener(e -> name.setForeground(enabled.isSelected() ? Color.WHITE : ColorScheme.MEDIUM_GRAY_COLOR));
 
-		JPanel headerToggles = new JPanel(new BorderLayout(4, 0));
+		JPanel headerToggles = new JPanel(new BorderLayout(2, 0));
 		headerToggles.setOpaque(false);
 		headerToggles.add(collapse, BorderLayout.WEST);
 		headerToggles.add(enabled, BorderLayout.CENTER);
@@ -319,11 +325,8 @@ class CustomEntityHighlightPanel extends PluginPanel
 		});
 		menu.add(delete);
 
-		JButton more = new JButton(new KebabIcon());
-		more.setFocusPainted(false);
+		JButton more = iconButton(new KebabIcon());
 		more.setToolTipText("Rename, export, move or delete this highlight");
-		// The dots are narrow, so widen the button to give it a reasonable click target
-		more.setPreferredSize(new Dimension(KEBAB_BUTTON_WIDTH, more.getPreferredSize().height));
 		more.addActionListener(e -> menu.show(more, 0, more.getHeight()));
 		header.add(more, BorderLayout.EAST);
 		card.add(header, BorderLayout.NORTH);
@@ -331,6 +334,8 @@ class CustomEntityHighlightPanel extends PluginPanel
 		// Body: matching and appearance settings
 		JPanel body = new JPanel(new GridBagLayout());
 		body.setOpaque(false);
+		// Space from the header above, and a little extra below the last row on top of the card's padding
+		body.setBorder(new EmptyBorder(4, 0, 2, 0));
 		int row = 0;
 
 		JTextArea options = entryList(group.getMenuOptions());
@@ -372,11 +377,9 @@ class CustomEntityHighlightPanel extends PluginPanel
 
 		// Advanced: rows hidden until expanded; they stay in the same grid so their labels line up.
 		// The header mirrors the group header, with a smaller title.
-		JPanel advancedHeader = new JPanel(new BorderLayout(4, 0));
+		JPanel advancedHeader = new JPanel(new BorderLayout(2, 0));
 		advancedHeader.setOpaque(false);
-		advancedHeader.setBorder(new EmptyBorder(4, 0, 0, 0));
-		JButton advancedToggle = new JButton();
-		advancedToggle.setFocusPainted(false);
+		JButton advancedToggle = iconButton(null);
 		advancedHeader.add(advancedToggle, BorderLayout.WEST);
 		JLabel advancedTitle = new JLabel("Advanced");
 		advancedTitle.setFont(FontManager.getRunescapeSmallFont());
@@ -502,13 +505,15 @@ class CustomEntityHighlightPanel extends PluginPanel
 
 	/**
 	 * Gives the text fields, dropdowns, spinners, buttons and checkboxes in a card the lighter control background,
-	 * including the parts inside dropdowns and spinners. Color buttons keep showing their color.
+	 * including the parts inside dropdowns and spinners. Color buttons and flat icon buttons are left as they are.
 	 */
 	private static void lightenControls(Container container)
 	{
 		for (Component component : container.getComponents())
 		{
-			if (component instanceof ColorJButton)
+			// Color buttons show their color, and flat buttons have no background
+			if (component instanceof ColorJButton
+				|| (component instanceof JComponent && FLAT_BUTTON_TYPE.equals(((JComponent) component).getClientProperty(BUTTON_TYPE))))
 			{
 				continue;
 			}
@@ -544,7 +549,7 @@ class CustomEntityHighlightPanel extends PluginPanel
 	{
 		GridBagConstraints c = new GridBagConstraints();
 		c.gridy = row;
-		c.insets = new Insets(2, 0, 2, 0);
+		c.insets = new Insets(1, 0, 1, 0);
 		c.anchor = GridBagConstraints.WEST;
 
 		c.gridx = 0;
@@ -570,7 +575,7 @@ class CustomEntityHighlightPanel extends PluginPanel
 		c.gridy = row;
 		c.gridx = 0;
 		c.gridwidth = 2;
-		c.insets = new Insets(2, 0, 2, 0);
+		c.insets = new Insets(1, 0, 1, 0);
 		c.weightx = 1;
 		c.fill = GridBagConstraints.HORIZONTAL;
 		body.add(component, c);
@@ -701,6 +706,20 @@ class CustomEntityHighlightPanel extends PluginPanel
 				set.accept(new Keybind(e));
 			}
 		});
+		return button;
+	}
+
+	/**
+	 * A square button showing only an icon, with no border or background until hovered.
+	 */
+	private static JButton iconButton(Icon icon)
+	{
+		JButton button = new JButton(icon);
+		button.setFocusPainted(false);
+		button.putClientProperty(BUTTON_TYPE, FLAT_BUTTON_TYPE);
+		Dimension size = new Dimension(ICON_BUTTON_SIZE, ICON_BUTTON_SIZE);
+		button.setPreferredSize(size);
+		button.setMinimumSize(size);
 		return button;
 	}
 
