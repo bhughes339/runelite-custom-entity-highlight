@@ -235,7 +235,7 @@ class CustomEntityHighlightPanel extends PluginPanel
 	{
 		Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(group.toExportString(gson)), null);
 		JOptionPane.showMessageDialog(this, "Copied the highlight \"" + group.getName() + "\" to the clipboard. "
-			+ "Use Import highlight in the + menu to add it.", "Export highlight", JOptionPane.INFORMATION_MESSAGE);
+			+ "Use the Import button at the top of the panel to add it.", "Export highlight", JOptionPane.INFORMATION_MESSAGE);
 	}
 
 	/**
@@ -276,30 +276,10 @@ class CustomEntityHighlightPanel extends PluginPanel
 		title.setForeground(Color.WHITE);
 		header.add(title, BorderLayout.CENTER);
 
-		JPopupMenu menu = new JPopupMenu();
-
-		JMenuItem addObject = new JMenuItem("Add object highlight");
-		addObject.setToolTipText("Highlight NPCs and objects in the game world");
-		addObject.addActionListener(e -> addGroup(new HighlightGroup()));
-		menu.add(addObject);
-
-		JMenuItem addItem = new JMenuItem("Add item highlight");
-		addItem.setToolTipText("Highlight items in the inventory and the bank");
-		addItem.addActionListener(e -> addGroup(HighlightGroup.newItemGroup()));
-		menu.add(addItem);
-		menu.addSeparator();
-
-		JMenuItem importItem = new JMenuItem("Import highlight");
-		importItem.setToolTipText("Add a highlight copied with a highlight's Export option");
-		importItem.addActionListener(e -> importGroup());
-		menu.add(importItem);
-
-		JButton addButton = iconButton(new PlusIcon());
-		addButton.setToolTipText("Add or import a highlight");
-		// Right-aligned under the button, so the menu doesn't run off the panel's right edge
-		addButton.addActionListener(e -> menu.show(addButton,
-			addButton.getWidth() - menu.getPreferredSize().width, addButton.getHeight()));
-		header.add(addButton, BorderLayout.EAST);
+		JButton importButton = iconButton(new ImportIcon());
+		importButton.setToolTipText("Import a highlight copied with a highlight's Export button");
+		importButton.addActionListener(e -> importGroup());
+		header.add(importButton, BorderLayout.EAST);
 		view.add(header, BorderLayout.NORTH);
 
 		JPanel sections = new JPanel(new DynamicGridLayout(0, 1, 0, 10));
@@ -310,16 +290,24 @@ class CustomEntityHighlightPanel extends PluginPanel
 	}
 
 	/**
-	 * A heading and the rows of the object groups, or of the item groups.
+	 * A heading with a button to add a group of its kind, and the rows of the object groups, or of the item groups.
 	 */
 	private JPanel createSection(String heading, boolean items)
 	{
 		JPanel section = new JPanel(new DynamicGridLayout(0, 1, 0, 4));
 
+		JPanel header = new JPanel(new BorderLayout(4, 0));
 		JLabel title = new JLabel(heading);
 		title.setFont(FontManager.getRunescapeSmallFont());
 		title.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
-		section.add(title);
+		header.add(title, BorderLayout.CENTER);
+
+		JButton add = iconButton(new PlusIcon());
+		add.setToolTipText(items ? "Add an item highlight, for items in the inventory and the bank"
+			: "Add an object highlight, for NPCs and objects in the game world");
+		add.addActionListener(e -> addGroup(items ? HighlightGroup.newItemGroup() : new HighlightGroup()));
+		header.add(add, BorderLayout.EAST);
+		section.add(header);
 
 		boolean empty = true;
 		for (int i = 0; i < groups.size(); i++)
@@ -1112,6 +1100,57 @@ class CustomEntityHighlightPanel extends PluginPanel
 			setBackground(list.getBackground());
 			setForeground(list.getForeground());
 			return this;
+		}
+	}
+
+	/**
+	 * An arrow pointing into a box that is open on its left, like the Material Design "import" icon.
+	 * The counterpart of the Export icon, which has an arrow leaving a box.
+	 */
+	private static class ImportIcon implements Icon
+	{
+		private static final int SIZE = 16;
+		private static final float STROKE = 1.8f;
+		// White, like the bundled Export icon
+		private static final Color COLOR = Color.WHITE;
+
+		@Override
+		public void paintIcon(Component c, Graphics g, int x, int y)
+		{
+			Graphics2D g2 = (Graphics2D) g.create();
+			g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+			g2.setColor(c.isEnabled() ? COLOR : ColorScheme.MEDIUM_GRAY_COLOR);
+			g2.setStroke(new BasicStroke(STROKE, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+			g2.translate(x, y);
+
+			// The box: top, right and bottom sides, open on the left where the arrow enters
+			Path2D.Float box = new Path2D.Float();
+			box.moveTo(7f, 2.5f);
+			box.lineTo(13.5f, 2.5f);
+			box.lineTo(13.5f, 13.5f);
+			box.lineTo(7f, 13.5f);
+			g2.draw(box);
+
+			// The arrow, from outside the box to its middle
+			g2.draw(new Line2D.Float(1.5f, 8f, 10f, 8f));
+			Path2D.Float head = new Path2D.Float();
+			head.moveTo(7f, 5f);
+			head.lineTo(10f, 8f);
+			head.lineTo(7f, 11f);
+			g2.draw(head);
+			g2.dispose();
+		}
+
+		@Override
+		public int getIconWidth()
+		{
+			return SIZE;
+		}
+
+		@Override
+		public int getIconHeight()
+		{
+			return SIZE;
 		}
 	}
 
