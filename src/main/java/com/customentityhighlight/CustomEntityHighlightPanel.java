@@ -11,7 +11,9 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
+import java.awt.GridLayout;
 import java.awt.Insets;
+import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.Toolkit;
 import java.awt.datatransfer.DataFlavor;
@@ -23,9 +25,9 @@ import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.awt.geom.Ellipse2D;
 import java.awt.geom.Line2D;
 import java.awt.geom.Path2D;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -34,6 +36,7 @@ import java.util.function.Consumer;
 import javax.inject.Inject;
 import javax.swing.AbstractButton;
 import javax.swing.Icon;
+import javax.swing.ImageIcon;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
@@ -47,6 +50,7 @@ import javax.swing.JScrollPane;
 import javax.swing.JSpinner;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
+import javax.swing.JToggleButton;
 import javax.swing.ScrollPaneConstants;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingUtilities;
@@ -61,18 +65,20 @@ import net.runelite.client.ui.components.ColorJButton;
 import net.runelite.client.ui.components.colorpicker.ColorPickerManager;
 import net.runelite.client.ui.components.colorpicker.RuneliteColorPicker;
 import net.runelite.client.util.ColorUtil;
+import net.runelite.client.util.ImageUtil;
+import net.runelite.client.util.SwingUtil;
 
 /**
- * Side panel for adding, removing, reordering and editing highlight groups.
- * Holds its own copies of the groups and saves the whole list after every change.
+ * Side panel for adding, removing, reordering and editing highlight groups. Shows a list of every group, or one
+ * group's settings after its Edit button is clicked. Holds its own copies of the groups and saves the whole list
+ * after every change.
  */
 class CustomEntityHighlightPanel extends PluginPanel
 {
 	// Slightly lighter than the group cards, so fields and buttons stand out from them
 	private static final Color CONTROL_BACKGROUND = ColorScheme.DARK_GRAY_COLOR;
-	// A darker shade of RuneLite's error red, so white text on it stays readable
 	private static final Color DELETE_FOREGROUND = ColorScheme.PROGRESS_ERROR_COLOR;
-	// Width and height of the chevron and kebab buttons, so the narrow kebab still has a reasonable click target
+	// Width and height of the icon-only buttons
 	private static final int ICON_BUTTON_SIZE = 20;
 	// FlatLaf client property and value for a button with no border or background until hovered
 	private static final String BUTTON_TYPE = "JButton.buttonType";
@@ -81,12 +87,31 @@ class CustomEntityHighlightPanel extends PluginPanel
 	private static final String CHECKBOX_STYLE = String.format("icon.background: #%1$06x; icon.selectedBackground: #%1$06x",
 		CONTROL_BACKGROUND.getRGB() & 0xFFFFFF);
 
+	// The same icons RuneLite's plugin list and profile panel use
+	private static final ImageIcon SWITCH_ON_ICON;
+	private static final ImageIcon SWITCH_OFF_ICON;
+	private static final ImageIcon EDIT_ICON = loadIcon("edit_icon.png");
+	private static final ImageIcon DUPLICATE_ICON = loadIcon("duplicate_icon.png");
+	private static final ImageIcon DELETE_ICON = loadIcon("delete_icon.png");
+	private static final ImageIcon EXPORT_ICON = loadIcon("export_icon.png");
+	private static final ImageIcon BACK_ICON = loadIcon("back_icon.png");
+
+	static
+	{
+		BufferedImage on = ImageUtil.loadImageResource(CustomEntityHighlightPanel.class, "switcher_on.png");
+		SWITCH_ON_ICON = new ImageIcon(on);
+		// As RuneLite makes its own: grey, darker, and with the knob on the left
+		SWITCH_OFF_ICON = new ImageIcon(ImageUtil.flipImage(
+			ImageUtil.luminanceScale(ImageUtil.grayscaleImage(on), 0.61f), true, false));
+	}
+
 	private final CustomEntityHighlightPlugin plugin;
 	private final ColorPickerManager colorPickerManager;
 	private final Gson gson;
-	private final JPanel groupsContainer = new JPanel(new DynamicGridLayout(0, 1, 0, 4));
 
 	private List<HighlightGroup> groups;
+	// Index of the group whose settings are showing, or -1 for the list of groups
+	private int editing = -1;
 
 	@Inject
 	private CustomEntityHighlightPanel(CustomEntityHighlightPlugin plugin, ColorPickerManager colorPickerManager, Gson gson)
@@ -95,84 +120,48 @@ class CustomEntityHighlightPanel extends PluginPanel
 		this.colorPickerManager = colorPickerManager;
 		this.gson = gson;
 
-		setLayout(new BorderLayout(0, 8));
+		setLayout(new BorderLayout());
 		setBorder(new EmptyBorder(10, 10, 10, 10));
-
-		// Header: the title, and a plus button on the right whose menu adds highlights and expands or collapses them all
-		JPanel header = new JPanel(new BorderLayout(4, 0));
-		JLabel title = new JLabel("Custom Entity Highlight");
-		title.setFont(FontManager.getRunescapeBoldFont());
-		title.setForeground(Color.WHITE);
-		header.add(title, BorderLayout.CENTER);
-
-		JPopupMenu menu = new JPopupMenu();
-
-		JMenuItem addItem = new JMenuItem("Add highlight");
-		addItem.addActionListener(e ->
-		{
-			groups.add(new HighlightGroup());
-			save();
-			rebuild();
-		});
-		menu.add(addItem);
-
-		JMenuItem importItem = new JMenuItem("Import highlight");
-		importItem.setToolTipText("Add a highlight copied with a highlight's Export option");
-		importItem.addActionListener(e -> importGroup());
-		menu.add(importItem);
-		menu.addSeparator();
-
-		JMenuItem expandAllItem = new JMenuItem("Expand all");
-		expandAllItem.setToolTipText("Show every highlight's settings");
-		expandAllItem.addActionListener(e -> setAllCollapsed(false));
-		menu.add(expandAllItem);
-
-		JMenuItem collapseAllItem = new JMenuItem("Collapse all");
-		collapseAllItem.setToolTipText("Hide every highlight's settings");
-		collapseAllItem.addActionListener(e -> setAllCollapsed(true));
-		menu.add(collapseAllItem);
-
-		JButton addButton = iconButton(new PlusIcon());
-		addButton.setToolTipText("Add or import a highlight, or expand or collapse them all");
-		// Right-aligned under the button, so the menu doesn't run off the panel's right edge
-		addButton.addActionListener(e -> menu.show(addButton,
-			addButton.getWidth() - menu.getPreferredSize().width, addButton.getHeight()));
-		header.add(addButton, BorderLayout.EAST);
-
-		add(header, BorderLayout.NORTH);
-		add(groupsContainer, BorderLayout.CENTER);
 
 		rebuild();
 	}
 
+	private static ImageIcon loadIcon(String name)
+	{
+		return new ImageIcon(ImageUtil.loadImageResource(CustomEntityHighlightPanel.class, name));
+	}
+
 	/**
-	 * Reloads the groups from config and recreates every group card.
+	 * Reloads the groups from config and recreates the list, or the settings of the group being edited.
 	 */
 	void rebuild()
 	{
 		groups = plugin.readSavedGroups();
-		groupsContainer.removeAll();
-		for (int i = 0; i < groups.size(); i++)
+		if (editing >= groups.size())
 		{
-			groupsContainer.add(createGroupPanel(groups.get(i), i));
+			// The group is gone, e.g. after switching profiles
+			editing = -1;
 		}
-		groupsContainer.revalidate();
-		groupsContainer.repaint();
+
+		removeAll();
+		add(editing >= 0 ? createEditView(groups.get(editing)) : createListView(), BorderLayout.CENTER);
+		revalidate();
+		repaint();
+	}
+
+	/**
+	 * Shows the settings of the group at this index, or the list of groups for -1, scrolled to the top.
+	 */
+	private void showView(int index)
+	{
+		editing = index;
+		rebuild();
+		SwingUtilities.invokeLater(() -> scrollRectToVisible(new Rectangle(0, 0, 1, 1)));
 	}
 
 	private void save()
 	{
 		plugin.saveGroups(groups);
-	}
-
-	private void setAllCollapsed(boolean collapsed)
-	{
-		for (HighlightGroup group : groups)
-		{
-			group.setCollapsed(collapsed);
-		}
-		save();
-		rebuild();
 	}
 
 	/**
@@ -240,65 +229,132 @@ class CustomEntityHighlightPanel extends PluginPanel
 	{
 		Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(group.toExportString(gson)), null);
 		JOptionPane.showMessageDialog(this, "Copied the highlight \"" + group.getName() + "\" to the clipboard. "
-			+ "Use Import highlight to add it.", "Export highlight", JOptionPane.INFORMATION_MESSAGE);
+			+ "Use Import highlight in the + menu to add it.", "Export highlight", JOptionPane.INFORMATION_MESSAGE);
 	}
 
-	private JPanel createGroupPanel(HighlightGroup group, int index)
+	/**
+	 * Adds a copy of the group, with every setting, just below it.
+	 */
+	private void duplicateGroup(int index)
 	{
-		// No vertical gap: BorderLayout leaves it below the header even while the body is hidden, which pushes a
-		// collapsed card's header off center. The body's own border spaces it from the header instead.
-		JPanel card = new JPanel(new BorderLayout());
-		card.setBackground(ColorScheme.DARKER_GRAY_COLOR);
-		// The header's flat buttons have space inside them, so the sides get a little more than above and below
-		card.setBorder(new EmptyBorder(4, 6, 4, 6));
+		HighlightGroup copy = gson.fromJson(gson.toJson(groups.get(index)), HighlightGroup.class);
+		copy.setName(copy.getName() + " (copy)");
+		groups.add(index + 1, copy);
+		save();
+		rebuild();
+	}
 
-		// Header: collapse toggle, enabled toggle, name, and a menu to rename, export, reorder and delete.
-		// The enabled toggle is in the header so it stays usable while the group is collapsed.
-		JPanel header = new JPanel(new BorderLayout(2, 0));
-		header.setOpaque(false);
+	private void deleteGroup(int index)
+	{
+		int confirm = JOptionPane.showConfirmDialog(this,
+			"Delete the highlight \"" + groups.get(index).getName() + "\"?", "Delete highlight", JOptionPane.YES_NO_OPTION);
+		if (confirm == JOptionPane.YES_OPTION)
+		{
+			groups.remove(index);
+			save();
+			rebuild();
+		}
+	}
 
-		JButton collapse = iconButton(null);
+	/**
+	 * The default view: a title with a menu to add highlights, and a row for each group.
+	 */
+	private JPanel createListView()
+	{
+		JPanel view = new JPanel(new BorderLayout(0, 8));
+
+		JPanel header = new JPanel(new BorderLayout(4, 0));
+		JLabel title = new JLabel("Custom Entity Highlight");
+		title.setFont(FontManager.getRunescapeBoldFont());
+		title.setForeground(Color.WHITE);
+		header.add(title, BorderLayout.CENTER);
+
+		JPopupMenu menu = new JPopupMenu();
+
+		JMenuItem addItem = new JMenuItem("Add highlight");
+		addItem.addActionListener(e ->
+		{
+			groups.add(new HighlightGroup());
+			save();
+			showView(groups.size() - 1);
+		});
+		menu.add(addItem);
+
+		JMenuItem importItem = new JMenuItem("Import highlight");
+		importItem.setToolTipText("Add a highlight copied with a highlight's Export option");
+		importItem.addActionListener(e -> importGroup());
+		menu.add(importItem);
+
+		JButton addButton = iconButton(new PlusIcon());
+		addButton.setToolTipText("Add or import a highlight");
+		// Right-aligned under the button, so the menu doesn't run off the panel's right edge
+		addButton.addActionListener(e -> menu.show(addButton,
+			addButton.getWidth() - menu.getPreferredSize().width, addButton.getHeight()));
+		header.add(addButton, BorderLayout.EAST);
+		view.add(header, BorderLayout.NORTH);
+
+		JPanel list = new JPanel(new DynamicGridLayout(0, 1, 0, 4));
+		if (groups.isEmpty())
+		{
+			JLabel empty = new JLabel("No highlights yet. Click + to add one.");
+			empty.setFont(FontManager.getRunescapeSmallFont());
+			empty.setForeground(ColorScheme.MEDIUM_GRAY_COLOR);
+			list.add(empty);
+		}
+		for (int i = 0; i < groups.size(); i++)
+		{
+			list.add(createGroupRow(groups.get(i), i));
+		}
+		view.add(list, BorderLayout.CENTER);
+		return view;
+	}
+
+	/**
+	 * A group's row in the list: an on/off switch, its name, and buttons to edit, duplicate and delete it.
+	 * Right-clicking it offers the rest of the group's actions, and double-clicking edits it.
+	 */
+	private JPanel createGroupRow(HighlightGroup group, int index)
+	{
+		JPanel row = new JPanel(new BorderLayout(6, 0));
+		row.setBackground(ColorScheme.DARKER_GRAY_COLOR);
+		row.setBorder(new EmptyBorder(5, 8, 5, 6));
 
 		// Long names are cut off with "...", so the tooltip shows the whole name
 		JLabel name = new JLabel(group.getName());
-		name.setForeground(group.isEnabled() ? Color.WHITE : ColorScheme.MEDIUM_GRAY_COLOR);
 		name.setToolTipText(group.getName());
-		header.add(name, BorderLayout.CENTER);
+		Color nameColor = name.getForeground();
+		name.setForeground(group.isEnabled() ? nameColor : ColorScheme.MEDIUM_GRAY_COLOR);
+		row.add(name, BorderLayout.CENTER);
 
-		JCheckBox enabled = checkBox(null, group.isEnabled(), group::setEnabled);
-		enabled.setToolTipText("Enable or disable this highlight");
-		enabled.addActionListener(e -> name.setForeground(enabled.isSelected() ? Color.WHITE : ColorScheme.MEDIUM_GRAY_COLOR));
+		JToggleButton enabled = switchButton(group, selected ->
+			name.setForeground(selected ? nameColor : ColorScheme.MEDIUM_GRAY_COLOR));
+		row.add(enabled, BorderLayout.WEST);
 
-		JPanel headerToggles = new JPanel(new BorderLayout(2, 0));
-		headerToggles.setOpaque(false);
-		headerToggles.add(collapse, BorderLayout.WEST);
-		headerToggles.add(enabled, BorderLayout.CENTER);
-		header.add(headerToggles, BorderLayout.WEST);
+		JButton edit = rowButton(EDIT_ICON, "Edit this highlight's settings");
+		edit.addActionListener(e -> showView(index));
+		JButton duplicate = rowButton(DUPLICATE_ICON, "Duplicate this highlight");
+		duplicate.addActionListener(e -> duplicateGroup(index));
+		JButton delete = rowButton(DELETE_ICON, "Delete this highlight");
+		delete.addActionListener(e -> deleteGroup(index));
 
-		// Kebab menu
+		JPanel actions = new JPanel(new GridLayout(1, 3, 2, 0));
+		actions.setOpaque(false);
+		actions.add(edit);
+		actions.add(duplicate);
+		actions.add(delete);
+		row.add(actions, BorderLayout.EAST);
+
 		JPopupMenu menu = new JPopupMenu();
-
-		JMenuItem rename = new JMenuItem("Rename");
-		rename.addActionListener(e ->
-		{
-			Object input = JOptionPane.showInputDialog(this, "Highlight name:", "Rename highlight",
-				JOptionPane.PLAIN_MESSAGE, null, null, group.getName());
-			// Null when cancelled; a blank name keeps the old one
-			String newName = input != null ? input.toString().trim() : "";
-			if (!newName.isEmpty())
-			{
-				group.setName(newName);
-				name.setText(newName);
-				name.setToolTipText(newName);
-				save();
-			}
-		});
-		menu.add(rename);
-
-		JMenuItem export = new JMenuItem("Export");
-		export.setToolTipText("Copy this highlight to the clipboard, to share or import later");
-		export.addActionListener(e -> exportGroup(group));
-		menu.add(export);
+		JMenuItem editItem = new JMenuItem("Edit");
+		editItem.addActionListener(e -> showView(index));
+		menu.add(editItem);
+		JMenuItem duplicateItem = new JMenuItem("Duplicate");
+		duplicateItem.addActionListener(e -> duplicateGroup(index));
+		menu.add(duplicateItem);
+		JMenuItem exportItem = new JMenuItem("Export");
+		exportItem.setToolTipText("Copy this highlight to the clipboard, to share or import later");
+		exportItem.addActionListener(e -> exportGroup(group));
+		menu.add(exportItem);
 		menu.addSeparator();
 
 		JMenuItem up = new JMenuItem("Move up");
@@ -306,7 +362,6 @@ class CustomEntityHighlightPanel extends PluginPanel
 		up.setEnabled(index > 0);
 		up.addActionListener(e -> moveGroup(index, index - 1));
 		menu.add(up);
-
 		JMenuItem down = new JMenuItem("Move down");
 		down.setToolTipText("Later highlights draw on top");
 		down.setEnabled(index < groups.size() - 1);
@@ -314,33 +369,103 @@ class CustomEntityHighlightPanel extends PluginPanel
 		menu.add(down);
 		menu.addSeparator();
 
-		JMenuItem delete = new JMenuItem("Delete");
-		delete.setForeground(DELETE_FOREGROUND);
-		delete.addActionListener(e ->
+		JMenuItem deleteItem = new JMenuItem("Delete");
+		deleteItem.setForeground(DELETE_FOREGROUND);
+		deleteItem.addActionListener(e -> deleteGroup(index));
+		menu.add(deleteItem);
+
+		MouseAdapter rowMouse = new MouseAdapter()
 		{
-			int confirm = JOptionPane.showConfirmDialog(this,
-				"Delete the highlight \"" + group.getName() + "\"?", "Delete highlight", JOptionPane.YES_NO_OPTION);
-			if (confirm == JOptionPane.YES_OPTION)
+			@Override
+			public void mousePressed(MouseEvent e)
 			{
-				groups.remove(index);
-				save();
-				rebuild();
+				showMenu(e);
 			}
-		});
-		menu.add(delete);
 
-		JButton more = iconButton(new KebabIcon());
-		more.setToolTipText("Rename, export, move or delete this highlight");
-		more.addActionListener(e -> menu.show(more, 0, more.getHeight()));
-		header.add(more, BorderLayout.EAST);
-		card.add(header, BorderLayout.NORTH);
+			@Override
+			public void mouseReleased(MouseEvent e)
+			{
+				showMenu(e);
+			}
 
-		// Body: matching and appearance settings
+			@Override
+			public void mouseClicked(MouseEvent e)
+			{
+				if (SwingUtilities.isLeftMouseButton(e) && e.getClickCount() == 2)
+				{
+					showView(index);
+				}
+			}
+
+			private void showMenu(MouseEvent e)
+			{
+				// Which of press or release opens a menu depends on the platform
+				if (e.isPopupTrigger())
+				{
+					menu.show(e.getComponent(), e.getX(), e.getY());
+				}
+			}
+		};
+		row.addMouseListener(rowMouse);
+		// The name has a tooltip, so it takes the mouse events over the row behind it
+		name.addMouseListener(rowMouse);
+		return row;
+	}
+
+	/**
+	 * One group's settings, with a Back button to return to the list.
+	 */
+	private JPanel createEditView(HighlightGroup group)
+	{
+		JPanel view = new JPanel(new BorderLayout(0, 8));
+
+		// Top bar: Back on the left; the on/off switch and Export on the right
+		JPanel topBar = new JPanel(new BorderLayout(4, 0));
+		JButton back = new JButton("Back", BACK_ICON);
+		back.setFocusPainted(false);
+		back.putClientProperty(BUTTON_TYPE, FLAT_BUTTON_TYPE);
+		back.setFont(FontManager.getRunescapeBoldFont());
+		back.setForeground(Color.WHITE);
+		back.setIconTextGap(6);
+		back.setToolTipText("Back to all highlights");
+		back.addActionListener(e -> showView(-1));
+		topBar.add(back, BorderLayout.WEST);
+
+		JButton export = rowButton(EXPORT_ICON, "Export: copy this highlight to the clipboard, to share or import later");
+		export.addActionListener(e -> exportGroup(group));
+		JPanel topActions = new JPanel(new BorderLayout(6, 0));
+		topActions.add(switchButton(group, selected ->
+		{
+		}), BorderLayout.WEST);
+		topActions.add(export, BorderLayout.EAST);
+		topBar.add(topActions, BorderLayout.EAST);
+		view.add(topBar, BorderLayout.NORTH);
+
+		JPanel card = new JPanel(new BorderLayout());
+		card.setBackground(ColorScheme.DARKER_GRAY_COLOR);
+		// Narrower at the sides, so the widest row, Items, fits beside the labels
+		card.setBorder(new EmptyBorder(6, 5, 6, 5));
+
+		// Matching and appearance settings
 		JPanel body = new JPanel(new GridBagLayout());
 		body.setOpaque(false);
-		// Space from the header above, and a little extra below the last row on top of the card's padding
-		body.setBorder(new EmptyBorder(4, 0, 2, 0));
 		int row = 0;
+
+		JTextField name = new JTextField(group.getName());
+		name.setToolTipText("The highlight's name, shown in the list");
+		onCommit(name, text ->
+		{
+			// A blank name keeps the old one
+			if (text.trim().isEmpty())
+			{
+				name.setText(group.getName());
+			}
+			else
+			{
+				group.setName(text.trim());
+			}
+		});
+		addRow(body, row++, "Name", name);
 
 		JTextArea options = entryList(group.getMenuOptions());
 		onCommit(options, group::setMenuOptions);
@@ -355,13 +480,13 @@ class CustomEntityHighlightPanel extends PluginPanel
 		addRow(body, row++, "Names", scrollable(names));
 
 		// Each box gets its own width rather than an equal share, so "Objects" isn't cut off
-		JPanel targets = new JPanel(new BorderLayout(4, 0));
+		JPanel targets = new JPanel(new BorderLayout(2, 0));
 		targets.setOpaque(false);
 		targets.add(checkBox("NPCs", group.isHighlightNpcs(), group::setHighlightNpcs), BorderLayout.WEST);
 		targets.add(checkBox("Objects", group.isHighlightObjects(), group::setHighlightObjects), BorderLayout.CENTER);
 		addRow(body, row++, "Highlight", targets);
 
-		JPanel items = new JPanel(new BorderLayout(4, 0));
+		JPanel items = new JPanel(new BorderLayout(2, 0));
 		items.setOpaque(false);
 		JCheckBox inventory = checkBox("Inventory", group.isHighlightInventory(), group::setHighlightInventory);
 		JCheckBox bank = checkBox("Bank", group.isHighlightBank(), group::setHighlightBank);
@@ -395,9 +520,10 @@ class CustomEntityHighlightPanel extends PluginPanel
 			color -> group.setFillColor(color.getRGB())));
 
 		// Advanced: rows hidden until expanded; they stay in the same grid so their labels line up.
-		// The header mirrors the group header. Its title uses the regular font, a step up from the rows' small font.
+		// Its title uses the regular font, a step up from the rows' small font.
 		JPanel advancedHeader = new JPanel(new BorderLayout(2, 0));
 		advancedHeader.setOpaque(false);
+		advancedHeader.setBorder(new EmptyBorder(4, 0, 0, 0));
 		JButton advancedToggle = iconButton(null);
 		advancedHeader.add(advancedToggle, BorderLayout.WEST);
 		JLabel advancedTitle = new JLabel("Advanced");
@@ -497,29 +623,49 @@ class CustomEntityHighlightPanel extends PluginPanel
 		{
 			group.setAdvancedExpanded(!group.isAdvancedExpanded());
 			showAdvanced.run();
-			groupsContainer.revalidate();
-			groupsContainer.repaint();
-			save();
-		});
-
-		Runnable showCollapsed = () ->
-		{
-			body.setVisible(!group.isCollapsed());
-			collapse.setIcon(new ChevronIcon(!group.isCollapsed()));
-			collapse.setToolTipText(group.isCollapsed() ? "Show this highlight's settings" : "Hide this highlight's settings");
-		};
-		showCollapsed.run();
-		collapse.addActionListener(e ->
-		{
-			group.setCollapsed(!group.isCollapsed());
-			showCollapsed.run();
-			groupsContainer.revalidate();
-			groupsContainer.repaint();
+			revalidate();
+			repaint();
 			save();
 		});
 
 		lightenControls(card);
-		return card;
+		view.add(card, BorderLayout.CENTER);
+		return view;
+	}
+
+	/**
+	 * RuneLite's on/off switch for a group, which also calls back with the new state, e.g. to grey out its name.
+	 */
+	private JToggleButton switchButton(HighlightGroup group, Consumer<Boolean> onChange)
+	{
+		JToggleButton button = new JToggleButton(SWITCH_OFF_ICON, group.isEnabled());
+		button.setSelectedIcon(SWITCH_ON_ICON);
+		SwingUtil.removeButtonDecorations(button);
+		button.setPreferredSize(new Dimension(SWITCH_ON_ICON.getIconWidth(), ICON_BUTTON_SIZE));
+		Runnable updateTooltip = () -> button.setToolTipText(button.isSelected() ? "Turn this highlight off" : "Turn this highlight on");
+		updateTooltip.run();
+		button.addActionListener(e ->
+		{
+			group.setEnabled(button.isSelected());
+			updateTooltip.run();
+			onChange.accept(button.isSelected());
+			save();
+		});
+		return button;
+	}
+
+	/**
+	 * An icon-only button without decorations, like the buttons in RuneLite's profile list.
+	 */
+	private static JButton rowButton(Icon icon, String tooltip)
+	{
+		JButton button = new JButton(icon);
+		SwingUtil.removeButtonDecorations(button);
+		button.setToolTipText(tooltip);
+		Dimension size = new Dimension(icon.getIconWidth() + 2, ICON_BUTTON_SIZE);
+		button.setPreferredSize(size);
+		button.setMinimumSize(size);
+		return button;
 	}
 
 	/**
@@ -572,7 +718,7 @@ class CustomEntityHighlightPanel extends PluginPanel
 		c.anchor = GridBagConstraints.WEST;
 
 		c.gridx = 0;
-		c.ipadx = 6;
+		c.ipadx = 4;
 		JLabel jLabel = new JLabel(label);
 		jLabel.setFont(FontManager.getRunescapeSmallFont());
 		body.add(jLabel, c);
@@ -614,8 +760,12 @@ class CustomEntityHighlightPanel extends PluginPanel
 
 	private static JScrollPane scrollable(JTextArea area)
 	{
-		return new JScrollPane(area, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED,
+		JScrollPane scrollPane = new JScrollPane(area, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED,
 			ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+		// GridBagLayout shrinks every row to its minimum size when any row is too wide for the panel, which would
+		// otherwise collapse the area to nothing
+		scrollPane.setMinimumSize(new Dimension(0, scrollPane.getPreferredSize().height));
+		return scrollPane;
 	}
 
 	/**
@@ -803,47 +953,7 @@ class CustomEntityHighlightPanel extends PluginPanel
 	}
 
 	/**
-	 * Three dots stacked vertically, drawn in the button's text color.
-	 */
-	private static class KebabIcon implements Icon
-	{
-		private static final int WIDTH = 3;
-		private static final int HEIGHT = 11;
-		private static final float DOT = 2.6f;
-
-		@Override
-		public void paintIcon(Component c, Graphics g, int x, int y)
-		{
-			Graphics2D g2 = (Graphics2D) g.create();
-			g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-			g2.setColor(c.isEnabled() ? c.getForeground() : ColorScheme.MEDIUM_GRAY_COLOR);
-			g2.translate(x, y);
-
-			float left = (WIDTH - DOT) / 2;
-			float gap = (HEIGHT - 3 * DOT) / 2;
-			for (int i = 0; i < 3; i++)
-			{
-				g2.fill(new Ellipse2D.Float(left, i * (DOT + gap), DOT, DOT));
-			}
-			g2.dispose();
-		}
-
-		@Override
-		public int getIconWidth()
-		{
-			return WIDTH;
-		}
-
-		@Override
-		public int getIconHeight()
-		{
-			return HEIGHT;
-		}
-	}
-
-	/**
 	 * A chevron pointing down when expanded or right when collapsed, drawn in the button's text color.
-	 * Stroked rather than filled, so it doesn't look like the reorder arrows.
 	 */
 	private static class ChevronIcon implements Icon
 	{

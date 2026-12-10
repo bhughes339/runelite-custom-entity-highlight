@@ -30,7 +30,6 @@ public class HighlightGroupTest
 	{
 		HighlightGroup group = new HighlightGroup();
 		group.setName("Thieving");
-		group.setCollapsed(true);
 		group.setSwapLeftClick(true);
 		group.setInteractableOnly(true);
 		group.setAdvancedExpanded(true);
@@ -74,20 +73,17 @@ public class HighlightGroupTest
 	{
 		HighlightGroup group = new HighlightGroup();
 		group.setEnabled(false);
-		group.setCollapsed(true);
 		group.setAdvancedExpanded(true);
 		group.setToggleKeybind(new Keybind(KeyEvent.VK_H, InputEvent.CTRL_DOWN_MASK));
 
 		String json = new String(Base64.getDecoder().decode(group.toExportString(gson)), StandardCharsets.UTF_8);
 		assertFalse(json.contains("\"enabled\""));
-		assertFalse(json.contains("\"collapsed\""));
 		assertFalse(json.contains("\"advancedExpanded\""));
 		assertFalse(json.contains("\"toggleKeyCode\""));
 		assertFalse(json.contains("\"toggleModifiers\""));
 
 		HighlightGroup imported = HighlightGroup.fromExportString(gson, group.toExportString(gson));
 		assertTrue(imported.isEnabled());
-		assertFalse(imported.isCollapsed());
 		assertFalse(imported.isAdvancedExpanded());
 		assertEquals(Keybind.NOT_SET, imported.getToggleKeybind());
 	}
@@ -100,7 +96,6 @@ public class HighlightGroupTest
 
 		assertEquals("Old", imported.getName());
 		assertTrue(imported.isEnabled());
-		assertFalse(imported.isCollapsed());
 		assertFalse(imported.isAdvancedExpanded());
 	}
 
@@ -127,7 +122,6 @@ public class HighlightGroupTest
 		HighlightGroup group = loaded.get(0);
 
 		assertTrue(group.isEnabled());
-		assertFalse(group.isCollapsed());
 		assertFalse(group.isSwapLeftClick());
 		assertFalse(group.isInteractableOnly());
 		assertFalse(group.isAdvancedExpanded());

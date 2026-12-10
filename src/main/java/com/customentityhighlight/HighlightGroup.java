@@ -24,13 +24,11 @@ class HighlightGroup
 	private static final int AREA_FALLBACK_ALPHA = 50;
 	// Left out of export strings; imported groups use the defaults. The keybind is the user's own choice,
 	// so an imported group doesn't take a key they already use.
-	private static final String[] NOT_EXPORTED_FIELDS = {"enabled", "collapsed", "advancedExpanded",
+	private static final String[] NOT_EXPORTED_FIELDS = {"enabled", "advancedExpanded",
 		"toggleKeyCode", "toggleModifiers"};
 
 	private String name = "New highlight";
 	private boolean enabled = true;
-	// Whether the panel hides this group's settings
-	private boolean collapsed = false;
 	// Whether the panel shows this group's advanced settings
 	private boolean advancedExpanded = false;
 	// Comma-separated lists; an entity matches if any entry in any list matches
@@ -128,7 +126,6 @@ class HighlightGroup
 			if (group != null)
 			{
 				group.setEnabled(true);
-				group.setCollapsed(false);
 				group.setAdvancedExpanded(false);
 				group.setToggleKeybind(Keybind.NOT_SET);
 			}
