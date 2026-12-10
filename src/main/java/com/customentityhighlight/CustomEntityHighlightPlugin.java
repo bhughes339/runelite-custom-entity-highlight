@@ -55,7 +55,9 @@ import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.config.Keybind;
 import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.game.ItemEquipmentStats;
 import net.runelite.client.game.ItemManager;
+import net.runelite.client.game.ItemStats;
 import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.events.ProfileChanged;
 import net.runelite.client.input.KeyListener;
@@ -550,6 +552,57 @@ public class CustomEntityHighlightPlugin extends Plugin
 			}
 			return matches;
 		}));
+	}
+
+	/**
+	 * Whether an item passes an item group's additional filters. Checked as the item is drawn rather than cached,
+	 * since Grand Exchange prices load after startup and change over time; each check is only a lookup.
+	 * Noted items and bank placeholders are priced and slotted as the item they stand for.
+	 */
+	boolean passesItemFilters(HighlightGroup group, int itemId, int quantity)
+	{
+		if (group.isQuantityFilter() && !group.getQuantityComparisonOrDefault().test(quantity, group.getQuantityValue()))
+		{
+			return false;
+		}
+		if (!group.isPriceFilter() && !group.isSlotFilter())
+		{
+			return true;
+		}
+
+		int id = itemManager.canonicalize(itemId);
+		if (group.isPriceFilter()
+			&& !group.getPriceComparisonOrDefault().test(itemPrice(id, group.getPriceSourceOrDefault()), group.getPriceValue()))
+		{
+			return false;
+		}
+		if (group.isSlotFilter())
+		{
+			ItemStats stats = itemManager.getItemStats(id);
+			ItemEquipmentStats equipment = stats != null && stats.isEquipable() ? stats.getEquipment() : null;
+			return equipment != null && group.getItemSlotOrDefault().accepts(equipment.getSlot());
+		}
+		return true;
+	}
+
+	private long itemPrice(int id, PriceSource source)
+	{
+		switch (source)
+		{
+			case HA:
+				return haPrice(id);
+			case HIGHEST:
+				return Math.max(itemManager.getItemPrice(id), haPrice(id));
+			case GE:
+			default:
+				return itemManager.getItemPrice(id);
+		}
+	}
+
+	private int haPrice(int id)
+	{
+		ItemComposition comp = client.getItemDefinition(id);
+		return comp != null ? comp.getHaPrice() : 0;
 	}
 
 	/**

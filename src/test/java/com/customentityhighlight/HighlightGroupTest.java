@@ -192,4 +192,50 @@ public class HighlightGroupTest
 		assertTrue(group.hasItemStyle(ItemHighlightStyle.ITEM_FILL));
 		assertFalse(group.hasItemStyle(ItemHighlightStyle.ITEM_OUTLINE));
 	}
+
+	@Test
+	public void additionalFiltersAreOffInGroupsSavedBeforeThem()
+	{
+		List<HighlightGroup> loaded = gson.fromJson("[{\"type\":\"ITEM\"}]", GROUP_LIST_TYPE);
+		HighlightGroup group = loaded.get(0);
+
+		assertFalse(group.isPriceFilter());
+		assertFalse(group.isSlotFilter());
+		assertFalse(group.isQuantityFilter());
+		assertEquals(PriceSource.GE, group.getPriceSourceOrDefault());
+		assertEquals(Comparison.GREATER_OR_EQUAL, group.getPriceComparisonOrDefault());
+		assertEquals(ItemSlot.ANY, group.getItemSlotOrDefault());
+		assertEquals(Comparison.LESS, group.getQuantityComparisonOrDefault());
+	}
+
+	@Test
+	public void unknownFilterValuesFallBackToDefaults()
+	{
+		List<HighlightGroup> loaded = gson.fromJson("[{\"type\":\"ITEM\",\"priceSource\":\"WIKI\","
+			+ "\"priceComparison\":\"NOT_EQUAL\",\"itemSlot\":\"POCKET\",\"quantityComparison\":\"NOT_EQUAL\"}]",
+			GROUP_LIST_TYPE);
+		HighlightGroup group = loaded.get(0);
+
+		assertEquals(PriceSource.GE, group.getPriceSourceOrDefault());
+		assertEquals(Comparison.GREATER_OR_EQUAL, group.getPriceComparisonOrDefault());
+		assertEquals(ItemSlot.ANY, group.getItemSlotOrDefault());
+		assertEquals(Comparison.LESS, group.getQuantityComparisonOrDefault());
+	}
+
+	@Test
+	public void additionalFiltersRoundTripThroughExportString()
+	{
+		HighlightGroup group = HighlightGroup.newItemGroup();
+		group.setPriceFilter(true);
+		group.setPriceSource(PriceSource.HIGHEST);
+		group.setPriceComparison(Comparison.LESS_OR_EQUAL);
+		group.setPriceValue(250);
+		group.setSlotFilter(true);
+		group.setItemSlot(ItemSlot.RING);
+		group.setQuantityFilter(true);
+		group.setQuantityComparison(Comparison.EQUAL);
+		group.setQuantityValue(1);
+
+		assertEquals(group, HighlightGroup.fromExportString(gson, group.toExportString(gson)));
+	}
 }

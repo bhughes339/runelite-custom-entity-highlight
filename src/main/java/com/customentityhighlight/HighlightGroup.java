@@ -49,6 +49,16 @@ class HighlightGroup
 	private boolean highlightInventory = true;
 	private boolean highlightBank = true;
 	private List<ItemHighlightStyle> itemStyles = new ArrayList<>(Collections.singletonList(ItemHighlightStyle.ITEM_OUTLINE));
+	// Item highlights: additional filters, each off until turned on. Price is per item, not per stack.
+	private boolean priceFilter = false;
+	private PriceSource priceSource = PriceSource.GE;
+	private Comparison priceComparison = Comparison.GREATER_OR_EQUAL;
+	private int priceValue = 10000;
+	private boolean slotFilter = false;
+	private ItemSlot itemSlot = ItemSlot.ANY;
+	private boolean quantityFilter = false;
+	private Comparison quantityComparison = Comparison.LESS;
+	private int quantityValue = 100;
 	// Skips NPCs and objects that can't be clicked or have no options besides Examine
 	private boolean interactableOnly = false;
 	// Moves the option matched by the first matching menuOptions entry to left-click
@@ -115,6 +125,28 @@ class HighlightGroup
 	boolean hasItemStyle(ItemHighlightStyle style)
 	{
 		return itemStyles != null && itemStyles.contains(style);
+	}
+
+	// The dropdown values below are null if a saved value no longer exists
+
+	PriceSource getPriceSourceOrDefault()
+	{
+		return priceSource != null ? priceSource : PriceSource.GE;
+	}
+
+	Comparison getPriceComparisonOrDefault()
+	{
+		return priceComparison != null ? priceComparison : Comparison.GREATER_OR_EQUAL;
+	}
+
+	ItemSlot getItemSlotOrDefault()
+	{
+		return itemSlot != null ? itemSlot : ItemSlot.ANY;
+	}
+
+	Comparison getQuantityComparisonOrDefault()
+	{
+		return quantityComparison != null ? quantityComparison : Comparison.LESS;
 	}
 
 	/**

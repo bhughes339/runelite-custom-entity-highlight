@@ -59,7 +59,8 @@ class CustomEntityHighlightItemOverlay extends WidgetItemOverlay
 		for (int i = matches.nextSetBit(0); i >= 0; i = matches.nextSetBit(i + 1))
 		{
 			HighlightGroup group = groups.get(i);
-			if (group.isEnabled() && (inBank ? group.isHighlightBank() : group.isHighlightInventory()))
+			if (group.isEnabled() && (inBank ? group.isHighlightBank() : group.isHighlightInventory())
+				&& plugin.passesItemFilters(group, itemId, widgetItem.getQuantity()))
 			{
 				renderItem(graphics, itemId, widgetItem, group);
 			}

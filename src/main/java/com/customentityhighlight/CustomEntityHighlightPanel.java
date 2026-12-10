@@ -83,6 +83,10 @@ class CustomEntityHighlightPanel extends PluginPanel
 	private static final Color DELETE_FOREGROUND = ColorScheme.PROGRESS_ERROR_COLOR;
 	// Width and height of the icon-only buttons
 	private static final int ICON_BUTTON_SIZE = 20;
+	// Space between an additional filter's switch and its title
+	private static final int FILTER_GAP = 6;
+	// FlatLaf's client property for a component's minimum width, which it otherwise sets for dropdowns and spinners
+	private static final String MINIMUM_WIDTH_PROPERTY = "JComponent.minimumWidth";
 	// FlatLaf client property and value for a button with no border or background until hovered
 	private static final String BUTTON_TYPE = "JButton.buttonType";
 	private static final String FLAT_BUTTON_TYPE = "toolBarButton";
@@ -710,7 +714,35 @@ class CustomEntityHighlightPanel extends PluginPanel
 		JButton toggleKey = keybindButton(group.getToggleKeybind(), group::setToggleKeybind);
 		toggleKey.setToolTipText("<html>Press this in game to turn the highlight on or off.<br>Click, then press a key "
 			+ "or combination, e.g. Ctrl+H. Clicking clears it.<br>Plain keys are also caught while typing in chat.</html>");
-		addRow(body, row, "Toggle", toggleKey);
+		addRow(body, row++, "Toggle", toggleKey);
+
+		// Additional filters, each off until its switch is turned on
+		JLabel filtersTitle = new JLabel("Additional Filters");
+		filtersTitle.setFont(FontManager.getRunescapeFont());
+		filtersTitle.setForeground(Color.WHITE);
+		filtersTitle.setBorder(new EmptyBorder(6, 0, 0, 0));
+		addWideRow(body, row++, filtersTitle);
+
+		addWideRow(body, row++, filter("Price",
+			"<html>Only highlight items whose price, for one item, compares this way.<br>GE: Grand Exchange price; "
+				+ "HA: high alchemy value; Highest: the higher of the two.<br>Untradeable items have a GE price of 0.</html>",
+			group.isPriceFilter(), group::setPriceFilter,
+			// All three don't fit on one row
+			comboBox(PriceSource.values(), group.getPriceSourceOrDefault(), group::setPriceSource),
+			comboBox(Comparison.values(), group.getPriceComparisonOrDefault(), group::setPriceComparison),
+			numberSpinner(group.getPriceValue(), group::setPriceValue)));
+
+		addWideRow(body, row++, filter("Equipment slot",
+			"<html>Only highlight items worn in this slot.<br>Any: every item that can be equipped.</html>",
+			group.isSlotFilter(), group::setSlotFilter, null,
+			comboBox(ItemSlot.values(), group.getItemSlotOrDefault(), group::setItemSlot)));
+
+		addWideRow(body, row, filter("Quantity",
+			"<html>Only highlight stacks whose quantity compares this way.<br>Items that don't stack have a quantity "
+				+ "of 1, and bank placeholders 0.</html>",
+			group.isQuantityFilter(), group::setQuantityFilter, null,
+			comboBox(Comparison.values(), group.getQuantityComparisonOrDefault(), group::setQuantityComparison),
+			numberSpinner(group.getQuantityValue(), group::setQuantityValue)));
 	}
 
 	/**
@@ -747,20 +779,131 @@ class CustomEntityHighlightPanel extends PluginPanel
 	 */
 	private JToggleButton switchButton(HighlightGroup group, Consumer<Boolean> onChange)
 	{
-		JToggleButton button = new JToggleButton(SWITCH_OFF_ICON, group.isEnabled());
+		return switchToggle(group.isEnabled(), "highlight", selected ->
+		{
+			group.setEnabled(selected);
+			onChange.accept(selected);
+		});
+	}
+
+	/**
+	 * RuneLite's on/off switch, which saves after calling back with each new state.
+	 */
+	private JToggleButton switchToggle(boolean selected, String what, Consumer<Boolean> onChange)
+	{
+		JToggleButton button = new JToggleButton(SWITCH_OFF_ICON, selected);
 		button.setSelectedIcon(SWITCH_ON_ICON);
 		SwingUtil.removeButtonDecorations(button);
 		button.setPreferredSize(new Dimension(SWITCH_ON_ICON.getIconWidth(), ICON_BUTTON_SIZE));
-		Runnable updateTooltip = () -> button.setToolTipText(button.isSelected() ? "Turn this highlight off" : "Turn this highlight on");
+		Runnable updateTooltip = () -> button.setToolTipText((button.isSelected() ? "Turn this " + what + " off" : "Turn this " + what + " on"));
 		updateTooltip.run();
 		button.addActionListener(e ->
 		{
-			group.setEnabled(button.isSelected());
 			updateTooltip.run();
 			onChange.accept(button.isSelected());
 			save();
 		});
 		return button;
+	}
+
+	/**
+	 * One of an item group's additional filters: a switch and a title, with the filter's controls below them,
+	 * which are only enabled while the switch is on. A title control, if given, goes at the right of the title,
+	 * for a filter with more controls than fit on one row.
+	 */
+	private JPanel filter(String title, String tooltip, boolean on, Consumer<Boolean> setter, JComponent titleControl,
+		JComponent... controls)
+	{
+		JPanel filter = new JPanel(new BorderLayout(0, 2));
+		filter.setOpaque(false);
+
+		JPanel controlRow = new JPanel(new GridBagLayout());
+		controlRow.setOpaque(false);
+		// Lined up with the title, beside the switch
+		controlRow.setBorder(new EmptyBorder(0, SWITCH_ON_ICON.getIconWidth() + FILTER_GAP, 0, 0));
+		GridBagConstraints c = new GridBagConstraints();
+		c.fill = GridBagConstraints.HORIZONTAL;
+		for (int i = 0; i < controls.length; i++)
+		{
+			boolean last = i == controls.length - 1;
+			c.gridx = i;
+			// The last control, the number or the only dropdown, takes the remaining width
+			c.weightx = last ? 1 : 0;
+			c.insets = new Insets(0, 0, 0, last ? 0 : 2);
+			controls[i].setToolTipText(tooltip);
+			controlRow.add(controls[i], c);
+		}
+
+		if (titleControl != null)
+		{
+			titleControl.setToolTipText(tooltip);
+		}
+		Consumer<Boolean> enableControls = enabled ->
+		{
+			for (JComponent control : controls)
+			{
+				control.setEnabled(enabled);
+			}
+			if (titleControl != null)
+			{
+				titleControl.setEnabled(enabled);
+			}
+		};
+		enableControls.accept(on);
+
+		JPanel head = new JPanel(new BorderLayout(FILTER_GAP, 0));
+		head.setOpaque(false);
+		head.add(switchToggle(on, "filter", selected ->
+		{
+			setter.accept(selected);
+			enableControls.accept(selected);
+		}), BorderLayout.WEST);
+		JLabel label = new JLabel(title);
+		label.setFont(FontManager.getRunescapeSmallFont());
+		label.setToolTipText(tooltip);
+		head.add(label, BorderLayout.CENTER);
+		if (titleControl != null)
+		{
+			head.add(titleControl, BorderLayout.EAST);
+		}
+
+		filter.add(head, BorderLayout.NORTH);
+		filter.add(controlRow, BorderLayout.CENTER);
+		return filter;
+	}
+
+	private <E> JComboBox<E> comboBox(E[] values, E selected, Consumer<E> setter)
+	{
+		JComboBox<E> comboBox = new JComboBox<>(values);
+		comboBox.setSelectedItem(selected);
+		fitToContents(comboBox);
+		comboBox.addActionListener(e ->
+		{
+			setter.accept(comboBox.getItemAt(comboBox.getSelectedIndex()));
+			save();
+		});
+		return comboBox;
+	}
+
+	/**
+	 * A spinner for a whole number of 0 or more, narrow enough to share a row with dropdowns.
+	 */
+	private JSpinner numberSpinner(int value, Consumer<Integer> setter)
+	{
+		JSpinner spinner = spinner(value, 0, Integer.MAX_VALUE, setter);
+		// Its default width fits the largest allowed number, which leaves no room for anything beside it
+		((JSpinner.DefaultEditor) spinner.getEditor()).getTextField().setColumns(4);
+		fitToContents(spinner);
+		return spinner;
+	}
+
+	/**
+	 * Lets a dropdown or spinner be as narrow as its contents, rather than the look and feel's minimum width,
+	 * so several fit on one row of the panel.
+	 */
+	private static void fitToContents(JComponent component)
+	{
+		component.putClientProperty(MINIMUM_WIDTH_PROPERTY, 0);
 	}
 
 	/**
@@ -785,8 +928,8 @@ class CustomEntityHighlightPanel extends PluginPanel
 	{
 		for (Component component : container.getComponents())
 		{
-			// Color buttons show their color, and flat buttons have no background
-			if (component instanceof ColorJButton
+			// Color buttons show their color, and flat buttons and switches have no background
+			if (component instanceof ColorJButton || isSwitch(component)
 				|| (component instanceof JComponent && FLAT_BUTTON_TYPE.equals(((JComponent) component).getClientProperty(BUTTON_TYPE))))
 			{
 				continue;
@@ -807,6 +950,11 @@ class CustomEntityHighlightPanel extends PluginPanel
 				lightenControls((Container) component);
 			}
 		}
+	}
+
+	private static boolean isSwitch(Component component)
+	{
+		return component instanceof JToggleButton && ((JToggleButton) component).getSelectedIcon() == SWITCH_ON_ICON;
 	}
 
 	/**
