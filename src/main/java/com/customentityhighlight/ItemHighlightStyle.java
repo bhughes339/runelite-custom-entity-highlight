@@ -14,6 +14,8 @@ public enum ItemHighlightStyle
 	SQUARE_OUTLINE("Square outline"),
 	// An outline around the item's sprite
 	ITEM_OUTLINE("Item outline"),
+	// A line under the item's slot, using the group's width
+	ITEM_UNDERLINE("Item underline"),
 	// The item's sprite filled with the fill color
 	ITEM_FILL("Item fill");
 

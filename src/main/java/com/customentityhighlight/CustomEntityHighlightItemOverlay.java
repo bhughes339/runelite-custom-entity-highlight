@@ -21,7 +21,8 @@ import net.runelite.client.util.ImageUtil;
 
 /**
  * Highlights matching items in the inventory and the bank, for groups that turn either on.
- * Each item group draws any of a square around the item's slot, an outline around its sprite, and its sprite filled in.
+ * Each item group draws any of a square around the item's slot, an outline around its sprite, a line under it, and
+ * its sprite filled in.
  */
 class CustomEntityHighlightItemOverlay extends WidgetItemOverlay
 {
@@ -80,6 +81,12 @@ class CustomEntityHighlightItemOverlay extends WidgetItemOverlay
 		{
 			graphics.drawImage(itemManager.getItemOutline(itemId, quantity, group.getHighlightColorValue()),
 				bounds.x, bounds.y, null);
+		}
+		if (group.hasItemStyle(ItemHighlightStyle.ITEM_UNDERLINE))
+		{
+			// Just below the slot, leaving a pixel's gap so it doesn't touch the sprite
+			graphics.setColor(group.getHighlightColorValue());
+			graphics.fillRect(bounds.x, bounds.y + bounds.height + 1, bounds.width, group.getBorderWidth());
 		}
 		if (group.hasItemStyle(ItemHighlightStyle.SQUARE_OUTLINE))
 		{

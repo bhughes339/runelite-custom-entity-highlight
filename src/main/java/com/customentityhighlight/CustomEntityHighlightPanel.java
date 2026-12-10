@@ -706,7 +706,8 @@ class CustomEntityHighlightPanel extends PluginPanel
 		JList<ItemHighlightStyle> styles = styleList(group);
 		styles.setToolTipText("<html>Click to turn each style on or off; any combination can be used.<br>"
 			+ "Square outline: a square around the item's slot, using Width<br>"
-			+ "Item outline: an outline around the item<br>Item fill: the item filled in with the Fill color</html>");
+			+ "Item outline: an outline around the item<br>Item underline: a line under the item, using Width<br>"
+			+ "Item fill: the item filled in with the Fill color</html>");
 		addRow(body, row++, "Style", styles);
 
 		addRow(body, row++, "Color", colorButton("Highlight color", group.getHighlightColorValue(),
@@ -715,7 +716,7 @@ class CustomEntityHighlightPanel extends PluginPanel
 			color -> group.setFillColor(color.getRGB())));
 		JSpinner width = spinner(group.getBorderWidth(), HighlightGroup.MIN_BORDER_WIDTH,
 			HighlightGroup.MAX_BORDER_WIDTH, group::setBorderWidth);
-		width.setToolTipText("How thick the square outline is");
+		width.setToolTipText("How thick the square outline and the underline are");
 		addRow(body, row++, "Width", width);
 
 		JButton toggleKey = keybindButton(group.getToggleKeybind(), group::setToggleKeybind);
