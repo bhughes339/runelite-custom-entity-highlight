@@ -11,7 +11,6 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
-import java.awt.GridLayout;
 import java.awt.Insets;
 import java.awt.RenderingHints;
 import java.awt.Toolkit;
@@ -25,6 +24,7 @@ import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.Ellipse2D;
+import java.awt.geom.Line2D;
 import java.awt.geom.Path2D;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -98,42 +98,46 @@ class CustomEntityHighlightPanel extends PluginPanel
 		setLayout(new BorderLayout(0, 8));
 		setBorder(new EmptyBorder(10, 10, 10, 10));
 
-		JPanel header = new JPanel(new BorderLayout(0, 6));
+		// Header: the title, and a plus button on the right whose menu adds highlights and expands or collapses them all
+		JPanel header = new JPanel(new BorderLayout(4, 0));
 		JLabel title = new JLabel("Custom Entity Highlight");
 		title.setFont(FontManager.getRunescapeBoldFont());
 		title.setForeground(Color.WHITE);
-		header.add(title, BorderLayout.NORTH);
+		header.add(title, BorderLayout.CENTER);
 
-		JButton addButton = new JButton("Add highlight");
-		addButton.setFocusPainted(false);
-		addButton.addActionListener(e ->
+		JPopupMenu menu = new JPopupMenu();
+
+		JMenuItem addItem = new JMenuItem("Add highlight");
+		addItem.addActionListener(e ->
 		{
 			groups.add(new HighlightGroup());
 			save();
 			rebuild();
 		});
+		menu.add(addItem);
 
-		JButton importButton = new JButton("Import highlight");
-		importButton.setFocusPainted(false);
-		importButton.setToolTipText("Add a highlight copied with a highlight's Export button");
-		importButton.addActionListener(e -> importGroup());
+		JMenuItem importItem = new JMenuItem("Import highlight");
+		importItem.setToolTipText("Add a highlight copied with a highlight's Export option");
+		importItem.addActionListener(e -> importGroup());
+		menu.add(importItem);
+		menu.addSeparator();
 
-		JButton expandAllButton = new JButton("Expand all");
-		expandAllButton.setFocusPainted(false);
-		expandAllButton.setToolTipText("Show every highlight's settings");
-		expandAllButton.addActionListener(e -> setAllCollapsed(false));
+		JMenuItem expandAllItem = new JMenuItem("Expand all");
+		expandAllItem.setToolTipText("Show every highlight's settings");
+		expandAllItem.addActionListener(e -> setAllCollapsed(false));
+		menu.add(expandAllItem);
 
-		JButton collapseAllButton = new JButton("Collapse all");
-		collapseAllButton.setFocusPainted(false);
-		collapseAllButton.setToolTipText("Hide every highlight's settings");
-		collapseAllButton.addActionListener(e -> setAllCollapsed(true));
+		JMenuItem collapseAllItem = new JMenuItem("Collapse all");
+		collapseAllItem.setToolTipText("Hide every highlight's settings");
+		collapseAllItem.addActionListener(e -> setAllCollapsed(true));
+		menu.add(collapseAllItem);
 
-		JPanel headerButtons = new JPanel(new GridLayout(2, 2, 4, 4));
-		headerButtons.add(addButton);
-		headerButtons.add(importButton);
-		headerButtons.add(expandAllButton);
-		headerButtons.add(collapseAllButton);
-		header.add(headerButtons, BorderLayout.SOUTH);
+		JButton addButton = iconButton(new PlusIcon());
+		addButton.setToolTipText("Add or import a highlight, or expand or collapse them all");
+		// Right-aligned under the button, so the menu doesn't run off the panel's right edge
+		addButton.addActionListener(e -> menu.show(addButton,
+			addButton.getWidth() - menu.getPreferredSize().width, addButton.getHeight()));
+		header.add(addButton, BorderLayout.EAST);
 
 		add(header, BorderLayout.NORTH);
 		add(groupsContainer, BorderLayout.CENTER);
@@ -757,6 +761,45 @@ class CustomEntityHighlightPanel extends PluginPanel
 			picker.setVisible(true);
 		});
 		return button;
+	}
+
+	/**
+	 * A green plus sign with rounded ends.
+	 */
+	private static class PlusIcon implements Icon
+	{
+		private static final int SIZE = 12;
+		private static final float STROKE = 2.5f;
+		private static final Color COLOR = ColorScheme.PROGRESS_COMPLETE_COLOR;
+
+		@Override
+		public void paintIcon(Component c, Graphics g, int x, int y)
+		{
+			Graphics2D g2 = (Graphics2D) g.create();
+			g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+			g2.setColor(c.isEnabled() ? COLOR : ColorScheme.MEDIUM_GRAY_COLOR);
+			g2.setStroke(new BasicStroke(STROKE, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+			g2.translate(x, y);
+
+			// Inset by half the stroke, so the rounded ends stay inside the icon
+			float inset = STROKE / 2;
+			float middle = SIZE / 2f;
+			g2.draw(new Line2D.Float(middle, inset, middle, SIZE - inset));
+			g2.draw(new Line2D.Float(inset, middle, SIZE - inset, middle));
+			g2.dispose();
+		}
+
+		@Override
+		public int getIconWidth()
+		{
+			return SIZE;
+		}
+
+		@Override
+		public int getIconHeight()
+		{
+			return SIZE;
+		}
 	}
 
 	/**
