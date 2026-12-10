@@ -6,17 +6,23 @@ import com.google.gson.JsonParseException;
 import java.awt.Color;
 import java.awt.event.KeyEvent;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collections;
+import java.util.List;
 import lombok.Data;
 import net.runelite.client.config.Keybind;
 
 /**
- * Which NPCs and objects to highlight (by menu option or name) and how to highlight them.
+ * Which NPCs and objects, or which items, to highlight (by menu option or name) and how to highlight them.
  * Saved to config as JSON, so colors are stored as ARGB ints.
  */
 @Data
 class HighlightGroup
 {
+	static final String DEFAULT_ITEM_NAME = "New item highlight";
+	// Item fills are drawn over the sprite, so they need more opacity than the default fill to show
+	static final int DEFAULT_ITEM_FILL_COLOR = new Color(0, 255, 255, 90).getRGB();
 	static final int MIN_BORDER_WIDTH = 1;
 	static final int MAX_BORDER_WIDTH = 10;
 	static final int MAX_OUTLINE_FEATHER = 4;
@@ -28,17 +34,21 @@ class HighlightGroup
 		"toggleKeyCode", "toggleModifiers"};
 
 	private String name = "New highlight";
+	// Null in groups saved before item highlights existed, which are all object highlights
+	private HighlightType type = HighlightType.OBJECT;
 	private boolean enabled = true;
 	// Whether the panel shows this group's advanced settings
 	private boolean advancedExpanded = false;
-	// Comma-separated lists; an entity matches if any entry in any list matches
+	// Comma-separated lists; an entity or item matches if any entry in any list matches
 	private String menuOptions = "";
 	private String entityNames = "";
+	// Object highlights: whether NPCs and objects are highlighted
 	private boolean highlightNpcs = true;
 	private boolean highlightObjects = true;
-	// Whether matching items are highlighted in the inventory and in the bank
-	private boolean highlightInventory = false;
-	private boolean highlightBank = false;
+	// Item highlights: whether items are highlighted in the inventory and in the bank, and how
+	private boolean highlightInventory = true;
+	private boolean highlightBank = true;
+	private List<ItemHighlightStyle> itemStyles = new ArrayList<>(Collections.singletonList(ItemHighlightStyle.ITEM_OUTLINE));
 	// Skips NPCs and objects that can't be clicked or have no options besides Examine
 	private boolean interactableOnly = false;
 	// Moves the option matched by the first matching menuOptions entry to left-click
@@ -87,6 +97,36 @@ class HighlightGroup
 	Color getLabelColorValue()
 	{
 		return new Color(labelColor, true);
+	}
+
+	HighlightType getTypeOrDefault()
+	{
+		return type != null ? type : HighlightType.OBJECT;
+	}
+
+	boolean isItemHighlight()
+	{
+		return getTypeOrDefault() == HighlightType.ITEM;
+	}
+
+	/**
+	 * Whether an item group draws in this style. Styles saved by a newer version that no longer exist are ignored.
+	 */
+	boolean hasItemStyle(ItemHighlightStyle style)
+	{
+		return itemStyles != null && itemStyles.contains(style);
+	}
+
+	/**
+	 * Returns a new item group with item defaults.
+	 */
+	static HighlightGroup newItemGroup()
+	{
+		HighlightGroup group = new HighlightGroup();
+		group.setType(HighlightType.ITEM);
+		group.setName(DEFAULT_ITEM_NAME);
+		group.setFillColor(DEFAULT_ITEM_FILL_COLOR);
+		return group;
 	}
 
 	HighlightStyle getStyleOrDefault()

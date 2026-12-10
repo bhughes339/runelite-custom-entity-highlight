@@ -35,6 +35,7 @@ import java.util.List;
 import java.util.function.Consumer;
 import javax.inject.Inject;
 import javax.swing.AbstractButton;
+import javax.swing.DefaultListSelectionModel;
 import javax.swing.Icon;
 import javax.swing.ImageIcon;
 import javax.swing.JButton;
@@ -42,6 +43,7 @@ import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
+import javax.swing.JList;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -51,6 +53,7 @@ import javax.swing.JSpinner;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.JToggleButton;
+import javax.swing.ListCellRenderer;
 import javax.swing.ScrollPaneConstants;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingUtilities;
@@ -86,6 +89,9 @@ class CustomEntityHighlightPanel extends PluginPanel
 	// RuneLite's look and feel is FlatLaf, which draws a checkbox's box from these style keys rather than its background
 	private static final String CHECKBOX_STYLE = String.format("icon.background: #%1$06x; icon.selectedBackground: #%1$06x",
 		CONTROL_BACKGROUND.getRGB() & 0xFFFFFF);
+	// The item style list has the control background, so its checkboxes use the card's darker color to stand out
+	private static final String CELL_CHECKBOX_STYLE = String.format("icon.background: #%1$06x; icon.selectedBackground: #%1$06x",
+		ColorScheme.DARKER_GRAY_COLOR.getRGB() & 0xFFFFFF);
 
 	// The same icons RuneLite's plugin list and profile panel use
 	private static final ImageIcon SWITCH_ON_ICON;
@@ -257,7 +263,8 @@ class CustomEntityHighlightPanel extends PluginPanel
 	}
 
 	/**
-	 * The default view: a title with a menu to add highlights, and a row for each group.
+	 * The default view: a title with a menu to add highlights, then the object highlights and the item highlights,
+	 * each under its own heading.
 	 */
 	private JPanel createListView()
 	{
@@ -271,14 +278,16 @@ class CustomEntityHighlightPanel extends PluginPanel
 
 		JPopupMenu menu = new JPopupMenu();
 
-		JMenuItem addItem = new JMenuItem("Add highlight");
-		addItem.addActionListener(e ->
-		{
-			groups.add(new HighlightGroup());
-			save();
-			showView(groups.size() - 1);
-		});
+		JMenuItem addObject = new JMenuItem("Add object highlight");
+		addObject.setToolTipText("Highlight NPCs and objects in the game world");
+		addObject.addActionListener(e -> addGroup(new HighlightGroup()));
+		menu.add(addObject);
+
+		JMenuItem addItem = new JMenuItem("Add item highlight");
+		addItem.setToolTipText("Highlight items in the inventory and the bank");
+		addItem.addActionListener(e -> addGroup(HighlightGroup.newItemGroup()));
 		menu.add(addItem);
+		menu.addSeparator();
 
 		JMenuItem importItem = new JMenuItem("Import highlight");
 		importItem.setToolTipText("Add a highlight copied with a highlight's Export option");
@@ -293,20 +302,53 @@ class CustomEntityHighlightPanel extends PluginPanel
 		header.add(addButton, BorderLayout.EAST);
 		view.add(header, BorderLayout.NORTH);
 
-		JPanel list = new JPanel(new DynamicGridLayout(0, 1, 0, 4));
-		if (groups.isEmpty())
-		{
-			JLabel empty = new JLabel("No highlights yet. Click + to add one.");
-			empty.setFont(FontManager.getRunescapeSmallFont());
-			empty.setForeground(ColorScheme.MEDIUM_GRAY_COLOR);
-			list.add(empty);
-		}
+		JPanel sections = new JPanel(new DynamicGridLayout(0, 1, 0, 10));
+		sections.add(createSection("Object Highlights", false));
+		sections.add(createSection("Item Highlights", true));
+		view.add(sections, BorderLayout.CENTER);
+		return view;
+	}
+
+	/**
+	 * A heading and the rows of the object groups, or of the item groups.
+	 */
+	private JPanel createSection(String heading, boolean items)
+	{
+		JPanel section = new JPanel(new DynamicGridLayout(0, 1, 0, 4));
+
+		JLabel title = new JLabel(heading);
+		title.setFont(FontManager.getRunescapeSmallFont());
+		title.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+		section.add(title);
+
+		boolean empty = true;
 		for (int i = 0; i < groups.size(); i++)
 		{
-			list.add(createGroupRow(groups.get(i), i));
+			if (groups.get(i).isItemHighlight() == items)
+			{
+				section.add(createGroupRow(groups.get(i), i));
+				empty = false;
+			}
 		}
-		view.add(list, BorderLayout.CENTER);
-		return view;
+
+		if (empty)
+		{
+			JLabel hint = new JLabel(items ? "No item highlights. Click + to add one." : "No object highlights. Click + to add one.");
+			hint.setFont(FontManager.getRunescapeSmallFont());
+			hint.setForeground(ColorScheme.MEDIUM_GRAY_COLOR);
+			section.add(hint);
+		}
+		return section;
+	}
+
+	/**
+	 * Adds a new group at the end of the list and opens its settings.
+	 */
+	private void addGroup(HighlightGroup group)
+	{
+		groups.add(group);
+		save();
+		showView(groups.size() - 1);
 	}
 
 	/**
@@ -357,15 +399,18 @@ class CustomEntityHighlightPanel extends PluginPanel
 		menu.add(exportItem);
 		menu.addSeparator();
 
+		// Groups move past the neighbouring group of their own kind, so within their section of the list
+		int previous = neighbour(index, -1);
+		int next = neighbour(index, 1);
 		JMenuItem up = new JMenuItem("Move up");
 		up.setToolTipText("Later highlights draw on top");
-		up.setEnabled(index > 0);
-		up.addActionListener(e -> moveGroup(index, index - 1));
+		up.setEnabled(previous >= 0);
+		up.addActionListener(e -> moveGroup(index, previous));
 		menu.add(up);
 		JMenuItem down = new JMenuItem("Move down");
 		down.setToolTipText("Later highlights draw on top");
-		down.setEnabled(index < groups.size() - 1);
-		down.addActionListener(e -> moveGroup(index, index + 1));
+		down.setEnabled(next >= 0);
+		down.addActionListener(e -> moveGroup(index, next));
 		menu.add(down);
 		menu.addSeparator();
 
@@ -467,6 +512,26 @@ class CustomEntityHighlightPanel extends PluginPanel
 		});
 		addRow(body, row++, "Name", name);
 
+		if (group.isItemHighlight())
+		{
+			addItemSettings(body, row, group);
+		}
+		else
+		{
+			addObjectSettings(body, row, group);
+		}
+		card.add(body, BorderLayout.CENTER);
+
+		lightenControls(card);
+		view.add(card, BorderLayout.CENTER);
+		return view;
+	}
+
+	/**
+	 * Adds an object group's matching and appearance settings to the edit view's grid, starting at the given row.
+	 */
+	private void addObjectSettings(JPanel body, int row, HighlightGroup group)
+	{
 		JTextArea options = entryList(group.getMenuOptions());
 		onCommit(options, group::setMenuOptions);
 		showInvalidEntries(options, "Right-click menu options, e.g. \"bank, collect\", or one per line. "
@@ -486,27 +551,12 @@ class CustomEntityHighlightPanel extends PluginPanel
 		targets.add(checkBox("Objects", group.isHighlightObjects(), group::setHighlightObjects), BorderLayout.CENTER);
 		addRow(body, row++, "Highlight", targets);
 
-		JPanel items = new JPanel(new BorderLayout(2, 0));
-		items.setOpaque(false);
-		JCheckBox inventory = checkBox("Inventory", group.isHighlightInventory(), group::setHighlightInventory);
-		JCheckBox bank = checkBox("Bank", group.isHighlightBank(), group::setHighlightBank);
-		String itemsTip = "<html>Also highlight matching items in the inventory and the bank.<br>"
-			+ "Names entries match item names, and Options entries match an item's options, e.g. Eat or Wield.<br>"
-			+ "Noted items and bank placeholders match as the item itself.</html>";
-		inventory.setToolTipText(itemsTip);
-		bank.setToolTipText(itemsTip);
-		items.add(inventory, BorderLayout.WEST);
-		items.add(bank, BorderLayout.CENTER);
-		addRow(body, row++, "Items", items);
-
 		JComboBox<HighlightStyle> style = new JComboBox<>(HighlightStyle.values());
 		style.setSelectedItem(group.getStyleOrDefault());
 		style.setToolTipText("<html>Outline: traces the model<br>Hull: border around the model<br>"
 			+ "Area: model filled in, no border<br>Clickbox: the exact area you can click<br>Tile: the tiles it stands on<br>"
 			+ "True tile: an NPC's actual tiles, which its model lags behind while walking<br>"
-			+ "None: no highlight, only the label if Show labels is on<br><br>"
-			+ "Items: Tile and True tile draw a box around the item's slot using Width;<br>"
-			+ "Outline, Hull and Clickbox outline the item; Area fills it in</html>");
+			+ "None: no highlight, only the label if Show labels is on</html>");
 		style.addActionListener(e ->
 		{
 			group.setStyle((HighlightStyle) style.getSelectedItem());
@@ -607,8 +657,6 @@ class CustomEntityHighlightPanel extends PluginPanel
 		toggleKey.setToolTipText("<html>Press this in game to turn the highlight on or off.<br>Click, then press a key "
 			+ "or combination, e.g. Ctrl+H. Clicking clears it.<br>Plain keys are also caught while typing in chat.</html>");
 		advanced.addAll(addRow(body, row, "Toggle", toggleKey));
-		card.add(body, BorderLayout.CENTER);
-
 		Runnable showAdvanced = () ->
 		{
 			for (JComponent component : advanced)
@@ -627,10 +675,82 @@ class CustomEntityHighlightPanel extends PluginPanel
 			repaint();
 			save();
 		});
+	}
 
-		lightenControls(card);
-		view.add(card, BorderLayout.CENTER);
-		return view;
+	/**
+	 * Adds an item group's matching and appearance settings to the edit view's grid, starting at the given row.
+	 */
+	private void addItemSettings(JPanel body, int row, HighlightGroup group)
+	{
+		JTextArea options = entryList(group.getMenuOptions());
+		onCommit(options, group::setMenuOptions);
+		showInvalidEntries(options, "Item options, e.g. \"eat, drink\", or one per line. "
+			+ "Use * as a wildcard, or /regex/. Start with - to exclude, e.g. \"-wield\".");
+		addRow(body, row++, "Options", scrollable(options));
+
+		JTextArea names = entryList(group.getEntityNames());
+		onCommit(names, group::setEntityNames);
+		showInvalidEntries(names, "Item names, e.g. \"shark, *potion*\", or one per line. "
+			+ "Use * as a wildcard, or /regex/. Start with - to exclude. Noted items and bank placeholders "
+			+ "match as the item itself.");
+		addRow(body, row++, "Names", scrollable(names));
+
+		JPanel locations = new JPanel(new BorderLayout(2, 0));
+		locations.setOpaque(false);
+		locations.add(checkBox("Inventory", group.isHighlightInventory(), group::setHighlightInventory), BorderLayout.WEST);
+		locations.add(checkBox("Bank", group.isHighlightBank(), group::setHighlightBank), BorderLayout.CENTER);
+		locations.setToolTipText("<html>Where to highlight matching items. Inventory also covers the inventory<br>"
+			+ "beside the bank, shops, the Grand Exchange and deposit boxes.</html>");
+		addRow(body, row++, "Show in", locations);
+
+		JList<ItemHighlightStyle> styles = styleList(group);
+		styles.setToolTipText("<html>Click to turn each style on or off; any combination can be used.<br>"
+			+ "Square outline: a square around the item's slot, using Width<br>"
+			+ "Item outline: an outline around the item<br>Item fill: the item filled in with the Fill color</html>");
+		addRow(body, row++, "Style", styles);
+
+		addRow(body, row++, "Color", colorButton("Highlight color", group.getHighlightColorValue(),
+			color -> group.setHighlightColor(color.getRGB())));
+		addRow(body, row++, "Fill", colorButton("Fill color", group.getFillColorValue(),
+			color -> group.setFillColor(color.getRGB())));
+		JSpinner width = spinner(group.getBorderWidth(), HighlightGroup.MIN_BORDER_WIDTH,
+			HighlightGroup.MAX_BORDER_WIDTH, group::setBorderWidth);
+		width.setToolTipText("How thick the square outline is");
+		addRow(body, row++, "Width", width);
+
+		JButton toggleKey = keybindButton(group.getToggleKeybind(), group::setToggleKeybind);
+		toggleKey.setToolTipText("<html>Press this in game to turn the highlight on or off.<br>Click, then press a key "
+			+ "or combination, e.g. Ctrl+H. Clicking clears it.<br>Plain keys are also caught while typing in chat.</html>");
+		addRow(body, row, "Toggle", toggleKey);
+	}
+
+	/**
+	 * A list of the item styles where clicking a style turns it on or off, so any combination can be chosen
+	 * without holding Ctrl.
+	 */
+	private JList<ItemHighlightStyle> styleList(HighlightGroup group)
+	{
+		JList<ItemHighlightStyle> list = new JList<>(ItemHighlightStyle.values());
+		list.setSelectionModel(new ToggleSelectionModel());
+		list.setVisibleRowCount(ItemHighlightStyle.values().length);
+		list.setFont(FontManager.getRunescapeSmallFont());
+		list.setCellRenderer(new StyleCellRenderer());
+		for (int i = 0; i < ItemHighlightStyle.values().length; i++)
+		{
+			if (group.hasItemStyle(ItemHighlightStyle.values()[i]))
+			{
+				list.addSelectionInterval(i, i);
+			}
+		}
+		list.addListSelectionListener(e ->
+		{
+			if (!e.getValueIsAdjusting())
+			{
+				group.setItemStyles(new ArrayList<>(list.getSelectedValuesList()));
+				save();
+			}
+		});
+		return list;
 	}
 
 	/**
@@ -669,7 +789,7 @@ class CustomEntityHighlightPanel extends PluginPanel
 	}
 
 	/**
-	 * Gives the text fields, dropdowns, spinners, buttons and checkboxes in a card the lighter control background,
+	 * Gives the text fields, lists, dropdowns, spinners, buttons and checkboxes in a card the lighter control background,
 	 * including the parts inside dropdowns and spinners. Color buttons and flat icon buttons are left as they are.
 	 */
 	private static void lightenControls(Container container)
@@ -688,7 +808,7 @@ class CustomEntityHighlightPanel extends PluginPanel
 				((JCheckBox) component).putClientProperty("FlatLaf.style", CHECKBOX_STYLE);
 			}
 			else if (component instanceof JTextComponent || component instanceof JComboBox
-				|| component instanceof JSpinner || component instanceof AbstractButton)
+				|| component instanceof JSpinner || component instanceof AbstractButton || component instanceof JList)
 			{
 				component.setBackground(CONTROL_BACKGROUND);
 			}
@@ -700,6 +820,26 @@ class CustomEntityHighlightPanel extends PluginPanel
 		}
 	}
 
+	/**
+	 * Returns the index of the nearest group before (-1) or after (1) the given one that is of the same type,
+	 * or -1 if there is none.
+	 */
+	private int neighbour(int index, int direction)
+	{
+		boolean items = groups.get(index).isItemHighlight();
+		for (int i = index + direction; i >= 0 && i < groups.size(); i += direction)
+		{
+			if (groups.get(i).isItemHighlight() == items)
+			{
+				return i;
+			}
+		}
+		return -1;
+	}
+
+	/**
+	 * Moves a group to just before (moving up) or just after (moving down) the group at the target index.
+	 */
 	private void moveGroup(int from, int to)
 	{
 		groups.add(to, groups.remove(from));
@@ -911,6 +1051,67 @@ class CustomEntityHighlightPanel extends PluginPanel
 			picker.setVisible(true);
 		});
 		return button;
+	}
+
+	/**
+	 * A list selection where clicking a row turns it on or off, rather than selecting only it.
+	 */
+	private static class ToggleSelectionModel extends DefaultListSelectionModel
+	{
+		// Whether the current click has already toggled a row, so dragging across rows doesn't toggle each one
+		private boolean toggled;
+
+		@Override
+		public void setSelectionInterval(int index0, int index1)
+		{
+			if (!toggled)
+			{
+				if (isSelectedIndex(index0))
+				{
+					super.removeSelectionInterval(index0, index1);
+				}
+				else
+				{
+					super.addSelectionInterval(index0, index1);
+				}
+			}
+			// A mouse press toggles once until it's released; each key press toggles on its own
+			toggled = getValueIsAdjusting();
+		}
+
+		@Override
+		public void setValueIsAdjusting(boolean isAdjusting)
+		{
+			if (!isAdjusting)
+			{
+				toggled = false;
+			}
+			super.setValueIsAdjusting(isAdjusting);
+		}
+	}
+
+	/**
+	 * Draws each item style as a checkbox, so it's clear that any number can be chosen.
+	 */
+	private static class StyleCellRenderer extends JCheckBox implements ListCellRenderer<ItemHighlightStyle>
+	{
+		private StyleCellRenderer()
+		{
+			setOpaque(true);
+			putClientProperty("FlatLaf.style", CELL_CHECKBOX_STYLE);
+		}
+
+		@Override
+		public Component getListCellRendererComponent(JList<? extends ItemHighlightStyle> list, ItemHighlightStyle value,
+			int index, boolean isSelected, boolean cellHasFocus)
+		{
+			setText(value.toString());
+			setSelected(isSelected);
+			setFont(list.getFont());
+			setBackground(list.getBackground());
+			setForeground(list.getForeground());
+			return this;
+		}
 	}
 
 	/**

@@ -6,6 +6,8 @@ import java.awt.Color;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.lang.reflect.Type;
 import java.util.Collections;
@@ -122,6 +124,9 @@ public class HighlightGroupTest
 		HighlightGroup group = loaded.get(0);
 
 		assertTrue(group.isEnabled());
+		// Groups saved before item highlights existed are object highlights
+		assertEquals(HighlightType.OBJECT, group.getTypeOrDefault());
+		assertFalse(group.isItemHighlight());
 		assertFalse(group.isSwapLeftClick());
 		assertFalse(group.isInteractableOnly());
 		assertFalse(group.isAdvancedExpanded());
@@ -147,5 +152,44 @@ public class HighlightGroupTest
 		List<HighlightGroup> loaded = gson.fromJson("[{\"style\":\"NOT_A_STYLE\"}]", GROUP_LIST_TYPE);
 
 		assertEquals(HighlightStyle.OUTLINE, loaded.get(0).getStyleOrDefault());
+	}
+
+	@Test
+	public void itemGroupsRoundTripThroughExportString()
+	{
+		HighlightGroup group = HighlightGroup.newItemGroup();
+		group.setEntityNames("shark");
+		group.setHighlightBank(false);
+		group.setItemStyles(new ArrayList<>(Arrays.asList(ItemHighlightStyle.SQUARE_OUTLINE, ItemHighlightStyle.ITEM_FILL)));
+
+		HighlightGroup imported = HighlightGroup.fromExportString(gson, group.toExportString(gson));
+
+		assertEquals(group, imported);
+		assertTrue(imported.isItemHighlight());
+		assertTrue(imported.hasItemStyle(ItemHighlightStyle.SQUARE_OUTLINE));
+		assertFalse(imported.hasItemStyle(ItemHighlightStyle.ITEM_OUTLINE));
+		assertTrue(imported.hasItemStyle(ItemHighlightStyle.ITEM_FILL));
+	}
+
+	@Test
+	public void newItemGroupsUseItemDefaults()
+	{
+		HighlightGroup group = HighlightGroup.newItemGroup();
+
+		assertTrue(group.isItemHighlight());
+		assertTrue(group.isHighlightInventory());
+		assertTrue(group.isHighlightBank());
+		assertEquals(Collections.singletonList(ItemHighlightStyle.ITEM_OUTLINE), group.getItemStyles());
+	}
+
+	@Test
+	public void unknownItemStylesAreIgnored()
+	{
+		List<HighlightGroup> loaded = gson.fromJson("[{\"type\":\"ITEM\",\"itemStyles\":[\"NOT_A_STYLE\",\"ITEM_FILL\"]}]",
+			GROUP_LIST_TYPE);
+		HighlightGroup group = loaded.get(0);
+
+		assertTrue(group.hasItemStyle(ItemHighlightStyle.ITEM_FILL));
+		assertFalse(group.hasItemStyle(ItemHighlightStyle.ITEM_OUTLINE));
 	}
 }

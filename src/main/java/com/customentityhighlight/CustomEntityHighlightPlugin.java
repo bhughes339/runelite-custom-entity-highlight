@@ -537,11 +537,13 @@ public class CustomEntityHighlightPlugin extends Plugin
 				return new BitSet();
 			}
 
-			// Every item can be used, so items count as interactable whatever options they list
+			// Only item groups match items. Every item can be used, so items count as interactable whatever
+			// options they list.
 			BitSet matches = new BitSet();
 			for (int i = 0; i < matchers.size(); i++)
 			{
-				if (matchers.get(i).matches(comp.getName(), comp.getInventoryActions()))
+				GroupMatcher matcher = matchers.get(i);
+				if (matcher.isItemHighlight() && matcher.matches(comp.getName(), comp.getInventoryActions()))
 				{
 					matches.set(i);
 				}
@@ -755,12 +757,16 @@ public class CustomEntityHighlightPlugin extends Plugin
 		return false;
 	}
 
+	/**
+	 * Returns the indexes of the object groups that match an NPC or object definition.
+	 */
 	private BitSet matchingGroups(String name, String[] actions, boolean clickable)
 	{
 		BitSet matches = new BitSet();
 		for (int i = 0; i < matchers.size(); i++)
 		{
-			if (matchers.get(i).matches(name, actions, clickable))
+			GroupMatcher matcher = matchers.get(i);
+			if (!matcher.isItemHighlight() && matcher.matches(name, actions, clickable))
 			{
 				matches.set(i);
 			}

@@ -16,20 +16,19 @@ import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.api.widgets.WidgetItem;
 import net.runelite.client.game.ItemManager;
-import net.runelite.client.ui.overlay.OverlayUtil;
 import net.runelite.client.ui.overlay.WidgetItemOverlay;
 import net.runelite.client.util.ImageUtil;
 
 /**
  * Highlights matching items in the inventory and the bank, for groups that turn either on.
- * Tile styles draw a box around the item's slot, outline styles outline the item's sprite, and Area fills it.
+ * Each item group draws any of a square around the item's slot, an outline around its sprite, and its sprite filled in.
  */
 class CustomEntityHighlightItemOverlay extends WidgetItemOverlay
 {
 	private final CustomEntityHighlightPlugin plugin;
 	private final ItemManager itemManager;
 
-	// Item sprites filled with a color, for the Area style; the item manager already caches outlines
+	// Item sprites filled with a color, for the Item fill style; the item manager already caches outlines
 	private final Cache<FillKey, Image> fillCache = CacheBuilder.newBuilder()
 		.maximumSize(256)
 		.expireAfterAccess(1, TimeUnit.MINUTES)
@@ -66,28 +65,27 @@ class CustomEntityHighlightItemOverlay extends WidgetItemOverlay
 		}
 	}
 
+	/**
+	 * Draws each of the group's styles: the fill first, so the outlines are drawn over it.
+	 */
 	private void renderItem(Graphics2D graphics, int itemId, WidgetItem widgetItem, HighlightGroup group)
 	{
 		Rectangle bounds = widgetItem.getCanvasBounds();
-		switch (group.getStyleOrDefault())
+		int quantity = widgetItem.getQuantity();
+		if (group.hasItemStyle(ItemHighlightStyle.ITEM_FILL))
 		{
-			case TILE:
-			case TRUE_TILE:
-				OverlayUtil.renderPolygon(graphics, bounds, group.getHighlightColorValue(), group.getFillColorValue(),
-					new BasicStroke(group.getBorderWidth()));
-				break;
-			case OUTLINE:
-			case HULL:
-			case CLICKBOX:
-				graphics.drawImage(itemManager.getItemOutline(itemId, widgetItem.getQuantity(),
-					group.getHighlightColorValue()), bounds.x, bounds.y, null);
-				break;
-			case AREA:
-				graphics.drawImage(getFillImage(itemId, widgetItem.getQuantity(), group.getAreaFillColorValue()),
-					bounds.x, bounds.y, null);
-				break;
-			case NONE:
-				break;
+			graphics.drawImage(getFillImage(itemId, quantity, group.getAreaFillColorValue()), bounds.x, bounds.y, null);
+		}
+		if (group.hasItemStyle(ItemHighlightStyle.ITEM_OUTLINE))
+		{
+			graphics.drawImage(itemManager.getItemOutline(itemId, quantity, group.getHighlightColorValue()),
+				bounds.x, bounds.y, null);
+		}
+		if (group.hasItemStyle(ItemHighlightStyle.SQUARE_OUTLINE))
+		{
+			graphics.setColor(group.getHighlightColorValue());
+			graphics.setStroke(new BasicStroke(group.getBorderWidth()));
+			graphics.draw(bounds);
 		}
 	}
 

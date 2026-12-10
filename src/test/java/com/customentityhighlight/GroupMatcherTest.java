@@ -219,4 +219,18 @@ public class GroupMatcherTest
 	{
 		assertTrue(matcher("bank, collect", "banker").equals(matcher(" bank ,collect", "banker")));
 	}
+
+	@Test
+	public void groupTypeIsPartOfTheMatcher()
+	{
+		HighlightGroup objects = new HighlightGroup();
+		objects.setEntityNames("shark");
+		HighlightGroup items = HighlightGroup.newItemGroup();
+		items.setEntityNames("shark");
+
+		// Turning a group into an item group must clear the plugin's cached matches
+		assertFalse(GroupMatcher.of(objects).equals(GroupMatcher.of(items)));
+		assertFalse(GroupMatcher.of(objects).isItemHighlight());
+		assertTrue(GroupMatcher.of(items).isItemHighlight());
+	}
 }

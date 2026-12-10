@@ -38,6 +38,8 @@ class GroupMatcher
 	List<String> names;
 	// Whether to skip entities that can't be interacted with
 	boolean interactableOnly;
+	// Whether the group matches items rather than NPCs and objects
+	boolean itemHighlight;
 
 	// Patterns in entry order, compiled from the entries above so equal entries always give equal patterns
 	@EqualsAndHashCode.Exclude
@@ -57,7 +59,7 @@ class GroupMatcher
 	{
 		List<String> options = splitEntries(group.getMenuOptions());
 		List<String> names = splitEntries(group.getEntityNames());
-		return new GroupMatcher(options, names, group.isInteractableOnly(), compileAll(options, false),
+		return new GroupMatcher(options, names, group.isInteractableOnly(), group.isItemHighlight(), compileAll(options, false),
 			compileAll(names, false), compileAll(options, true), compileAll(names, true));
 	}
 
