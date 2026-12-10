@@ -122,6 +122,10 @@ class CustomEntityHighlightPanel extends PluginPanel
 	private List<HighlightGroup> groups;
 	// Index of the group whose settings are showing, or -1 for the list of groups
 	private int editing = -1;
+	// How many entities or items each group highlights, by group index, from the plugin
+	private int[] highlightCounts = new int[0];
+	// Shows the edited group's count; null in the list view
+	private JLabel countLabel;
 
 	@Inject
 	private CustomEntityHighlightPanel(CustomEntityHighlightPlugin plugin, ColorPickerManager colorPickerManager, Gson gson)
@@ -154,6 +158,7 @@ class CustomEntityHighlightPanel extends PluginPanel
 		}
 
 		removeAll();
+		countLabel = null;
 		add(editing >= 0 ? createEditView(groups.get(editing)) : createListView(), BorderLayout.CENTER);
 		revalidate();
 		repaint();
@@ -172,6 +177,30 @@ class CustomEntityHighlightPanel extends PluginPanel
 	private void save()
 	{
 		plugin.saveGroups(groups);
+	}
+
+	/**
+	 * Updates how many entities or items each group highlights, by group index.
+	 */
+	void setHighlightCounts(int[] counts)
+	{
+		highlightCounts = counts;
+		updateCountLabel();
+	}
+
+	private void updateCountLabel()
+	{
+		if (countLabel == null || editing < 0 || editing >= groups.size())
+		{
+			return;
+		}
+
+		HighlightGroup group = groups.get(editing);
+		int count = editing < highlightCounts.length ? highlightCounts[editing] : 0;
+		String things = group.isItemHighlight() ? (count == 1 ? "item" : "items") : (count == 1 ? "entity" : "entities");
+		countLabel.setText(group.isEnabled()
+			? count + " " + things + " currently highlighted"
+			: "Off: " + count + " " + things + " would be highlighted");
 	}
 
 	/**
@@ -471,9 +500,7 @@ class CustomEntityHighlightPanel extends PluginPanel
 		JButton export = rowButton(EXPORT_ICON, "Export: copy this highlight to the clipboard, to share or import later");
 		export.addActionListener(e -> exportGroup(group));
 		JPanel topActions = new JPanel(new BorderLayout(6, 0));
-		topActions.add(switchButton(group, selected ->
-		{
-		}), BorderLayout.WEST);
+		topActions.add(switchButton(group, selected -> updateCountLabel()), BorderLayout.WEST);
 		topActions.add(export, BorderLayout.EAST);
 		topBar.add(topActions, BorderLayout.EAST);
 		view.add(topBar, BorderLayout.NORTH);
@@ -482,6 +509,16 @@ class CustomEntityHighlightPanel extends PluginPanel
 		card.setBackground(ColorScheme.DARKER_GRAY_COLOR);
 		// Narrower at the sides, so the widest row, Items, fits beside the labels
 		card.setBorder(new EmptyBorder(6, 5, 6, 5));
+
+		countLabel = new JLabel();
+		countLabel.setFont(FontManager.getRunescapeSmallFont());
+		countLabel.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+		countLabel.setBorder(new EmptyBorder(0, 0, 6, 0));
+		countLabel.setToolTipText(group.isItemHighlight()
+			? "Items in the inventory and bank that this highlight matches, while they're open, after its filters"
+			: "NPCs and objects around you that this highlight matches, including any off screen");
+		updateCountLabel();
+		card.add(countLabel, BorderLayout.NORTH);
 
 		// Matching and appearance settings
 		JPanel body = new JPanel(new GridBagLayout());

@@ -86,7 +86,12 @@ class CustomEntityHighlightOverlay extends Overlay
 			for (int i = matches.nextSetBit(0); i >= 0; i = matches.nextSetBit(i + 1))
 			{
 				GroupStyle style = styles[i];
-				if (!style.group.isEnabled() || !style.group.isHighlightNpcs())
+				if (!style.group.isHighlightNpcs())
+				{
+					continue;
+				}
+				plugin.countHighlighted(i);
+				if (!style.group.isEnabled())
 				{
 					continue;
 				}
@@ -127,7 +132,12 @@ class CustomEntityHighlightOverlay extends Overlay
 			for (int i = matches.nextSetBit(0); i >= 0; i = matches.nextSetBit(i + 1))
 			{
 				GroupStyle style = styles[i];
-				if (!style.group.isEnabled() || !style.group.isHighlightObjects())
+				if (!style.group.isHighlightObjects())
+				{
+					continue;
+				}
+				plugin.countHighlighted(i);
+				if (!style.group.isEnabled())
 				{
 					continue;
 				}

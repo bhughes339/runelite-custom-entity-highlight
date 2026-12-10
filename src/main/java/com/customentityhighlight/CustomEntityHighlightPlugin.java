@@ -8,6 +8,7 @@ import com.google.inject.Provides;
 import java.awt.event.KeyEvent;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Collections;
 import java.util.EnumSet;
@@ -38,11 +39,13 @@ import net.runelite.api.Scene;
 import net.runelite.api.Tile;
 import net.runelite.api.TileObject;
 import net.runelite.api.WorldView;
+import net.runelite.api.events.BeforeRender;
 import net.runelite.api.events.DecorativeObjectDespawned;
 import net.runelite.api.events.DecorativeObjectSpawned;
 import net.runelite.api.events.GameObjectDespawned;
 import net.runelite.api.events.GameObjectSpawned;
 import net.runelite.api.events.GameStateChanged;
+import net.runelite.api.events.GameTick;
 import net.runelite.api.events.GroundObjectDespawned;
 import net.runelite.api.events.GroundObjectSpawned;
 import net.runelite.api.events.NpcChanged;
@@ -218,6 +221,13 @@ public class CustomEntityHighlightPlugin extends Plugin
 	private final Map<Long, MatchResult> npcMatchResults = new HashMap<>();
 	private final Map<Long, MatchResult> objectMatchResults = new HashMap<>();
 
+	// How many entities or items each group highlights, by group index, as counted by the overlays while they draw:
+	// in the frame being drawn, and in the last whole frame. Switched-off groups count what they would highlight.
+	private int[] frameCounts = new int[0];
+	private int[] lastFrameCounts = new int[0];
+	// The counts last sent to the panel
+	private int[] shownCounts = new int[0];
+
 	@Provides
 	CustomEntityHighlightConfig provideConfig(ConfigManager configManager)
 	{
@@ -304,8 +314,59 @@ public class CustomEntityHighlightPlugin extends Plugin
 			case HOPPING:
 				objects.clear();
 				npcs.clear();
+				// Nothing is drawn until the next login, and the counts are only sent on game ticks
+				showCounts(new int[0]);
 				break;
 		}
+	}
+
+	@Subscribe
+	public void onBeforeRender(BeforeRender event)
+	{
+		// Start counting a new frame, reusing the older array
+		int[] finished = frameCounts;
+		frameCounts = lastFrameCounts.length == groups.size() ? lastFrameCounts : new int[groups.size()];
+		Arrays.fill(frameCounts, 0);
+		lastFrameCounts = finished;
+	}
+
+	@Subscribe
+	public void onGameTick(GameTick event)
+	{
+		showCounts(lastFrameCounts);
+	}
+
+	/**
+	 * Counts one entity or item that the group at this index highlights in the frame being drawn.
+	 */
+	void countHighlighted(int groupIndex)
+	{
+		// Groups added since the frame started aren't counted until the next one
+		if (groupIndex < frameCounts.length)
+		{
+			frameCounts[groupIndex]++;
+		}
+	}
+
+	/**
+	 * Sends the panel the highlight counts, if they changed.
+	 */
+	private void showCounts(int[] counts)
+	{
+		if (Arrays.equals(counts, shownCounts))
+		{
+			return;
+		}
+
+		int[] shown = counts.clone();
+		shownCounts = shown;
+		SwingUtilities.invokeLater(() ->
+		{
+			if (panel != null)
+			{
+				panel.setHighlightCounts(shown);
+			}
+		});
 	}
 
 	/**
