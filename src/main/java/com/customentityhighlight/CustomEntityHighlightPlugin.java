@@ -27,6 +27,7 @@ import net.runelite.api.Actor;
 import net.runelite.api.Client;
 import net.runelite.api.GameObject;
 import net.runelite.api.GameState;
+import net.runelite.api.ItemComposition;
 import net.runelite.api.Menu;
 import net.runelite.api.MenuAction;
 import net.runelite.api.MenuEntry;
@@ -54,6 +55,7 @@ import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.config.Keybind;
 import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.game.ItemManager;
 import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.events.ProfileChanged;
 import net.runelite.client.input.KeyListener;
@@ -68,8 +70,8 @@ import net.runelite.client.util.ImageUtil;
 @Slf4j
 @PluginDescriptor(
 	name = "Custom Entity Highlight",
-	description = "Highlights NPCs and objects by right-click menu option or name",
-	tags = {"highlight", "menu", "option", "name", "npc", "object", "bank"}
+	description = "Highlights NPCs, objects and items by right-click menu option or name",
+	tags = {"highlight", "menu", "option", "name", "npc", "object", "item", "inventory", "bank"}
 )
 public class CustomEntityHighlightPlugin extends Plugin
 {
@@ -105,6 +107,12 @@ public class CustomEntityHighlightPlugin extends Plugin
 
 	@Inject
 	private CustomEntityHighlightOverlay overlay;
+
+	@Inject
+	private CustomEntityHighlightItemOverlay itemOverlay;
+
+	@Inject
+	private ItemManager itemManager;
 
 	@Inject
 	private CustomEntityHighlightConfig config;
@@ -199,6 +207,8 @@ public class CustomEntityHighlightPlugin extends Plugin
 	// Definition id -> indexes of the groups whose entries match one of that definition's options
 	private final Map<Integer, BitSet> npcMatches = new HashMap<>();
 	private final Map<Integer, BitSet> objectMatches = new HashMap<>();
+	// Item id, as shown in an inventory or bank -> indexes of the groups whose entries match the item
+	private final Map<Integer, BitSet> itemMatches = new HashMap<>();
 	// Definition id -> indexes of the groups that match it as another player's pet, which can't be interacted with
 	private final Map<Integer, BitSet> otherFollowerMatches = new HashMap<>();
 
@@ -225,6 +235,7 @@ public class CustomEntityHighlightPlugin extends Plugin
 		clientToolbar.addNavigation(navigationButton);
 
 		overlayManager.add(overlay);
+		overlayManager.add(itemOverlay);
 		keyManager.registerKeyListener(toggleKeyListener);
 		clientThread.invoke(this::loadGroups);
 	}
@@ -234,6 +245,8 @@ public class CustomEntityHighlightPlugin extends Plugin
 	{
 		keyManager.unregisterKeyListener(toggleKeyListener);
 		overlayManager.remove(overlay);
+		overlayManager.remove(itemOverlay);
+		itemOverlay.clearCache();
 		clientToolbar.removeNavigation(navigationButton);
 		navigationButton = null;
 		panel = null;
@@ -244,6 +257,7 @@ public class CustomEntityHighlightPlugin extends Plugin
 			objects.clear();
 			npcMatches.clear();
 			objectMatches.clear();
+			itemMatches.clear();
 			otherFollowerMatches.clear();
 			npcMatchResults.clear();
 			objectMatchResults.clear();
@@ -505,6 +519,38 @@ public class CustomEntityHighlightPlugin extends Plugin
 	}
 
 	/**
+	 * Returns the indexes of the groups that match an item in an inventory or bank, or null if none do.
+	 * Noted items and bank placeholders match as the item they stand for.
+	 */
+	BitSet getItemMatchingGroups(int itemId)
+	{
+		if (matchers.isEmpty())
+		{
+			return null;
+		}
+
+		return nullIfEmpty(itemMatches.computeIfAbsent(itemId, id ->
+		{
+			ItemComposition comp = client.getItemDefinition(itemManager.canonicalize(id));
+			if (comp == null)
+			{
+				return new BitSet();
+			}
+
+			// Every item can be used, so items count as interactable whatever options they list
+			BitSet matches = new BitSet();
+			for (int i = 0; i < matchers.size(); i++)
+			{
+				if (matchers.get(i).matches(comp.getName(), comp.getInventoryActions()))
+				{
+					matches.set(i);
+				}
+			}
+			return matches;
+		}));
+	}
+
+	/**
 	 * Returns the group's match on the option or name, as the game writes it, of the NPC's current form, or null if it doesn't match.
 	 */
 	MatchResult getMatch(int group, NPCComposition current)
@@ -567,6 +613,7 @@ public class CustomEntityHighlightPlugin extends Plugin
 			matchers = loadedMatchers;
 			npcMatches.clear();
 			objectMatches.clear();
+			itemMatches.clear();
 			otherFollowerMatches.clear();
 			npcMatchResults.clear();
 			objectMatchResults.clear();

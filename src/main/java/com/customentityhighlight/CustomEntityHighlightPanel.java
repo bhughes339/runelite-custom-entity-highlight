@@ -357,12 +357,27 @@ class CustomEntityHighlightPanel extends PluginPanel
 		targets.add(checkBox("Objects", group.isHighlightObjects(), group::setHighlightObjects), BorderLayout.CENTER);
 		addRow(body, row++, "Highlight", targets);
 
+		JPanel items = new JPanel(new BorderLayout(4, 0));
+		items.setOpaque(false);
+		JCheckBox inventory = checkBox("Inventory", group.isHighlightInventory(), group::setHighlightInventory);
+		JCheckBox bank = checkBox("Bank", group.isHighlightBank(), group::setHighlightBank);
+		String itemsTip = "<html>Also highlight matching items in the inventory and the bank.<br>"
+			+ "Names entries match item names, and Options entries match an item's options, e.g. Eat or Wield.<br>"
+			+ "Noted items and bank placeholders match as the item itself.</html>";
+		inventory.setToolTipText(itemsTip);
+		bank.setToolTipText(itemsTip);
+		items.add(inventory, BorderLayout.WEST);
+		items.add(bank, BorderLayout.CENTER);
+		addRow(body, row++, "Items", items);
+
 		JComboBox<HighlightStyle> style = new JComboBox<>(HighlightStyle.values());
 		style.setSelectedItem(group.getStyleOrDefault());
 		style.setToolTipText("<html>Outline: traces the model<br>Hull: border around the model<br>"
 			+ "Area: model filled in, no border<br>Clickbox: the exact area you can click<br>Tile: the tiles it stands on<br>"
 			+ "True tile: an NPC's actual tiles, which its model lags behind while walking<br>"
-			+ "None: no highlight, only the label if Show labels is on</html>");
+			+ "None: no highlight, only the label if Show labels is on<br><br>"
+			+ "Items: Tile and True tile draw a box around the item's slot using Width;<br>"
+			+ "Outline, Hull and Clickbox outline the item; Area fills it in</html>");
 		style.addActionListener(e ->
 		{
 			group.setStyle((HighlightStyle) style.getSelectedItem());
@@ -376,13 +391,13 @@ class CustomEntityHighlightPanel extends PluginPanel
 			color -> group.setFillColor(color.getRGB())));
 
 		// Advanced: rows hidden until expanded; they stay in the same grid so their labels line up.
-		// The header mirrors the group header, with a smaller title.
+		// The header mirrors the group header. Its title uses the regular font, a step up from the rows' small font.
 		JPanel advancedHeader = new JPanel(new BorderLayout(2, 0));
 		advancedHeader.setOpaque(false);
 		JButton advancedToggle = iconButton(null);
 		advancedHeader.add(advancedToggle, BorderLayout.WEST);
 		JLabel advancedTitle = new JLabel("Advanced");
-		advancedTitle.setFont(FontManager.getRunescapeSmallFont());
+		advancedTitle.setFont(FontManager.getRunescapeFont());
 		advancedTitle.setForeground(Color.WHITE);
 		advancedHeader.add(advancedTitle, BorderLayout.CENTER);
 		addWideRow(body, row++, advancedHeader);

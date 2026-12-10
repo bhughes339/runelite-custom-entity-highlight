@@ -20,6 +20,8 @@ class HighlightGroup
 	static final int MIN_BORDER_WIDTH = 1;
 	static final int MAX_BORDER_WIDTH = 10;
 	static final int MAX_OUTLINE_FEATHER = 4;
+	// Used by the Area style when the fill color is fully transparent
+	private static final int AREA_FALLBACK_ALPHA = 50;
 	// Left out of export strings; imported groups use the defaults. The keybind is the user's own choice,
 	// so an imported group doesn't take a key they already use.
 	private static final String[] NOT_EXPORTED_FIELDS = {"enabled", "collapsed", "advancedExpanded",
@@ -36,6 +38,9 @@ class HighlightGroup
 	private String entityNames = "";
 	private boolean highlightNpcs = true;
 	private boolean highlightObjects = true;
+	// Whether matching items are highlighted in the inventory and in the bank
+	private boolean highlightInventory = false;
+	private boolean highlightBank = false;
 	// Skips NPCs and objects that can't be clicked or have no options besides Examine
 	private boolean interactableOnly = false;
 	// Moves the option matched by the first matching menuOptions entry to left-click
@@ -65,6 +70,20 @@ class HighlightGroup
 	Color getFillColorValue()
 	{
 		return new Color(fillColor, true);
+	}
+
+	/**
+	 * The color the Area style fills with: the fill color, or a translucent highlight color if the fill is fully transparent.
+	 */
+	Color getAreaFillColorValue()
+	{
+		Color fill = getFillColorValue();
+		if (fill.getAlpha() > 0)
+		{
+			return fill;
+		}
+		Color color = getHighlightColorValue();
+		return new Color(color.getRed(), color.getGreen(), color.getBlue(), AREA_FALLBACK_ALPHA);
 	}
 
 	Color getLabelColorValue()

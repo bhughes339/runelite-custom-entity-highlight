@@ -37,8 +37,6 @@ import net.runelite.client.util.Text;
 
 class CustomEntityHighlightOverlay extends Overlay
 {
-	// Used by the area style when the fill color is fully transparent
-	private static final int AREA_FALLBACK_ALPHA = 50;
 	// How far above a model's top an Above label is placed, in local units
 	private static final int LABEL_GAP = 40;
 
@@ -503,8 +501,7 @@ class CustomEntityHighlightOverlay extends Overlay
 			this.group = group;
 			color = group.getHighlightColorValue();
 			fill = group.getFillColorValue();
-			areaFill = fill.getAlpha() > 0 ? fill
-				: new Color(color.getRed(), color.getGreen(), color.getBlue(), AREA_FALLBACK_ALPHA);
+			areaFill = group.getAreaFillColorValue();
 			width = group.getBorderWidth();
 			feather = group.getOutlineFeather();
 			stroke = new BasicStroke(width);
