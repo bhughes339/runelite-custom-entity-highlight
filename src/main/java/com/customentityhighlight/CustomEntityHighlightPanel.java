@@ -272,7 +272,7 @@ class CustomEntityHighlightPanel extends PluginPanel
 	}
 
 	/**
-	 * Adds a copy of the group, with every setting, just below it.
+	 * Adds a copy of the group, with every setting, just below it, and opens the copy's settings.
 	 */
 	private void duplicateGroup(int index)
 	{
@@ -280,7 +280,7 @@ class CustomEntityHighlightPanel extends PluginPanel
 		copy.setName(copy.getName() + " (copy)");
 		groups.add(index + 1, copy);
 		save();
-		rebuild();
+		showView(index + 1);
 	}
 
 	private void deleteGroup(int index)
