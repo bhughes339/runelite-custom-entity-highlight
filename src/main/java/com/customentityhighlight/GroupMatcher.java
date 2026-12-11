@@ -4,6 +4,7 @@ import com.google.common.base.Strings;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Function;
 import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -30,11 +31,15 @@ class GroupMatcher
 
 	// A reference in a custom label to a group of the match, e.g. $1
 	private static final Pattern LABEL_REFERENCE = Pattern.compile("\\$(\\d)");
+	// A reference in a custom label to a group of the match, e.g. $1, or to a variable, e.g. {level}
+	private static final Pattern LABEL_TOKEN = Pattern.compile("\\$(\\d)|\\{([^{}]+)}");
 
 	List<String> options;
 	List<String> names;
 	// Whether to skip entities that can't be interacted with
 	boolean interactableOnly;
+	// Whether the group matches items rather than NPCs and objects
+	boolean itemHighlight;
 
 	// Patterns in entry order, compiled from the entries above so equal entries always give equal patterns
 	@EqualsAndHashCode.Exclude
@@ -54,7 +59,7 @@ class GroupMatcher
 	{
 		List<String> options = splitEntries(group.getMenuOptions());
 		List<String> names = splitEntries(group.getEntityNames());
-		return new GroupMatcher(options, names, group.isInteractableOnly(), compileAll(options, false),
+		return new GroupMatcher(options, names, group.isInteractableOnly(), group.isItemHighlight(), compileAll(options, false),
 			compileAll(names, false), compileAll(options, true), compileAll(names, true));
 	}
 
@@ -244,25 +249,57 @@ class GroupMatcher
 	}
 
 	/**
-	 * Replaces each $0 to $9 in a custom label with the text that group of the match captured, or nothing if it
-	 * captured nothing. $0 is the whole matched text. References to groups the entry doesn't have are left as written.
+	 * Whether a custom label refers to any {@link LabelVariable}s.
 	 */
-	static String expandLabel(String label, MatchResult match)
+	static boolean hasLabelVariables(String label)
+	{
+		Matcher token = LABEL_TOKEN.matcher(label);
+		while (token.find())
+		{
+			if (token.group(2) != null && LabelVariable.fromKey(token.group(2)) != null)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Replaces each $0 to $9 in a custom label with the text that group of the match captured, or nothing if it
+	 * captured nothing. $0 is the whole matched text. References to groups the entry doesn't have, or any when there
+	 * is no match, are left as written. Each variable, e.g. {level}, is replaced with its value from the given
+	 * function, which may be null or empty when the entity has no such value; unknown variables are left as written.
+	 */
+	static String expandLabel(String label, MatchResult match, Function<LabelVariable, String> variables)
 	{
 		StringBuilder result = new StringBuilder();
 		int last = 0;
-		Matcher reference = LABEL_REFERENCE.matcher(label);
-		while (reference.find())
+		Matcher token = LABEL_TOKEN.matcher(label);
+		while (token.find())
 		{
-			int group = reference.group(1).charAt(0) - '0';
-			if (group > match.groupCount())
+			String value;
+			if (token.group(1) != null)
 			{
-				continue;
+				int group = token.group(1).charAt(0) - '0';
+				if (match == null || group > match.groupCount())
+				{
+					continue;
+				}
+				value = match.group(group);
+			}
+			else
+			{
+				LabelVariable variable = LabelVariable.fromKey(token.group(2));
+				if (variable == null)
+				{
+					continue;
+				}
+				value = variables.apply(variable);
 			}
 
-			result.append(label, last, reference.start());
-			result.append(Strings.nullToEmpty(match.group(group)));
-			last = reference.end();
+			result.append(label, last, token.start());
+			result.append(Strings.nullToEmpty(value));
+			last = token.end();
 		}
 		result.append(label, last, label.length());
 		return result.toString();

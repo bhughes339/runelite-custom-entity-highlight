@@ -5,8 +5,10 @@ import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
 import com.google.gson.reflect.TypeToken;
 import com.google.inject.Provides;
+import java.awt.event.KeyEvent;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Collections;
 import java.util.EnumSet;
@@ -26,6 +28,7 @@ import net.runelite.api.Actor;
 import net.runelite.api.Client;
 import net.runelite.api.GameObject;
 import net.runelite.api.GameState;
+import net.runelite.api.ItemComposition;
 import net.runelite.api.Menu;
 import net.runelite.api.MenuAction;
 import net.runelite.api.MenuEntry;
@@ -36,11 +39,13 @@ import net.runelite.api.Scene;
 import net.runelite.api.Tile;
 import net.runelite.api.TileObject;
 import net.runelite.api.WorldView;
+import net.runelite.api.events.BeforeRender;
 import net.runelite.api.events.DecorativeObjectDespawned;
 import net.runelite.api.events.DecorativeObjectSpawned;
 import net.runelite.api.events.GameObjectDespawned;
 import net.runelite.api.events.GameObjectSpawned;
 import net.runelite.api.events.GameStateChanged;
+import net.runelite.api.events.GameTick;
 import net.runelite.api.events.GroundObjectDespawned;
 import net.runelite.api.events.GroundObjectSpawned;
 import net.runelite.api.events.NpcChanged;
@@ -51,9 +56,15 @@ import net.runelite.api.events.WallObjectDespawned;
 import net.runelite.api.events.WallObjectSpawned;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
+import net.runelite.client.config.Keybind;
 import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.game.ItemEquipmentStats;
+import net.runelite.client.game.ItemManager;
+import net.runelite.client.game.ItemStats;
 import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.events.ProfileChanged;
+import net.runelite.client.input.KeyListener;
+import net.runelite.client.input.KeyManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.ui.ClientToolbar;
@@ -64,8 +75,8 @@ import net.runelite.client.util.ImageUtil;
 @Slf4j
 @PluginDescriptor(
 	name = "Custom Entity Highlight",
-	description = "Highlights NPCs and objects by right-click menu option or name",
-	tags = {"highlight", "menu", "option", "name", "npc", "object", "bank"}
+	description = "Highlights NPCs, objects and items by right-click menu option or name",
+	tags = {"highlight", "menu", "option", "name", "npc", "object", "item", "inventory", "bank"}
 )
 public class CustomEntityHighlightPlugin extends Plugin
 {
@@ -103,10 +114,79 @@ public class CustomEntityHighlightPlugin extends Plugin
 	private CustomEntityHighlightOverlay overlay;
 
 	@Inject
+	private CustomEntityHighlightItemOverlay itemOverlay;
+
+	@Inject
+	private ItemManager itemManager;
+
+	@Inject
 	private CustomEntityHighlightConfig config;
+
+	@Inject
+	private KeyManager keyManager;
 
 	private CustomEntityHighlightPanel panel;
 	private NavigationButton navigationButton;
+
+	/**
+	 * Turns groups on and off with their toggle keybinds. Goes through the panel, which holds the copies of the
+	 * groups that are saved. Key events arrive on the Swing thread, like the panel's edits.
+	 */
+	private final KeyListener toggleKeyListener = new KeyListener()
+	{
+		// The keybind being held, so key repeat doesn't toggle again until it's released
+		private Keybind held;
+		// Whether to swallow the typed character of a held non-modifier key, so it isn't typed into chat
+		private boolean consumingTyped;
+
+		@Override
+		public void keyTyped(KeyEvent e)
+		{
+			if (consumingTyped)
+			{
+				e.consume();
+			}
+		}
+
+		@Override
+		public void keyPressed(KeyEvent e)
+		{
+			Keybind keybind = panel != null ? panel.findToggleKeybind(e) : null;
+			if (keybind == null)
+			{
+				return;
+			}
+
+			if (!keybind.equals(held))
+			{
+				held = keybind;
+				panel.toggleGroups(keybind);
+			}
+			// Modifiers are left for the game, e.g. Shift for other plugins' shift-click options
+			if (Keybind.getModifierForKeyCode(e.getKeyCode()) == null)
+			{
+				consumingTyped = true;
+				e.consume();
+			}
+		}
+
+		@Override
+		public void keyReleased(KeyEvent e)
+		{
+			if (held != null && held.matches(e))
+			{
+				held = null;
+				consumingTyped = false;
+			}
+		}
+
+		@Override
+		public void focusLost()
+		{
+			held = null;
+			consumingTyped = false;
+		}
+	};
 
 	/**
 	 * The groups being drawn. Only touched on the client thread; the panel edits its own copies.
@@ -132,12 +212,21 @@ public class CustomEntityHighlightPlugin extends Plugin
 	// Definition id -> indexes of the groups whose entries match one of that definition's options
 	private final Map<Integer, BitSet> npcMatches = new HashMap<>();
 	private final Map<Integer, BitSet> objectMatches = new HashMap<>();
+	// Item id, as shown in an inventory or bank -> indexes of the groups whose entries match the item
+	private final Map<Integer, BitSet> itemMatches = new HashMap<>();
 	// Definition id -> indexes of the groups that match it as another player's pet, which can't be interacted with
 	private final Map<Integer, BitSet> otherFollowerMatches = new HashMap<>();
 
 	// Group index and definition id -> that group's match on the option or name, for Match and Custom labels
 	private final Map<Long, MatchResult> npcMatchResults = new HashMap<>();
 	private final Map<Long, MatchResult> objectMatchResults = new HashMap<>();
+
+	// How many entities or items each group highlights, by group index, as counted by the overlays while they draw:
+	// in the frame being drawn, and in the last whole frame. Switched-off groups count what they would highlight.
+	private int[] frameCounts = new int[0];
+	private int[] lastFrameCounts = new int[0];
+	// The counts last sent to the panel
+	private int[] shownCounts = new int[0];
 
 	@Provides
 	CustomEntityHighlightConfig provideConfig(ConfigManager configManager)
@@ -158,13 +247,18 @@ public class CustomEntityHighlightPlugin extends Plugin
 		clientToolbar.addNavigation(navigationButton);
 
 		overlayManager.add(overlay);
+		overlayManager.add(itemOverlay);
+		keyManager.registerKeyListener(toggleKeyListener);
 		clientThread.invoke(this::loadGroups);
 	}
 
 	@Override
 	protected void shutDown()
 	{
+		keyManager.unregisterKeyListener(toggleKeyListener);
 		overlayManager.remove(overlay);
+		overlayManager.remove(itemOverlay);
+		itemOverlay.clearCache();
 		clientToolbar.removeNavigation(navigationButton);
 		navigationButton = null;
 		panel = null;
@@ -175,6 +269,7 @@ public class CustomEntityHighlightPlugin extends Plugin
 			objects.clear();
 			npcMatches.clear();
 			objectMatches.clear();
+			itemMatches.clear();
 			otherFollowerMatches.clear();
 			npcMatchResults.clear();
 			objectMatchResults.clear();
@@ -219,8 +314,59 @@ public class CustomEntityHighlightPlugin extends Plugin
 			case HOPPING:
 				objects.clear();
 				npcs.clear();
+				// Nothing is drawn until the next login, and the counts are only sent on game ticks
+				showCounts(new int[0]);
 				break;
 		}
+	}
+
+	@Subscribe
+	public void onBeforeRender(BeforeRender event)
+	{
+		// Start counting a new frame, reusing the older array
+		int[] finished = frameCounts;
+		frameCounts = lastFrameCounts.length == groups.size() ? lastFrameCounts : new int[groups.size()];
+		Arrays.fill(frameCounts, 0);
+		lastFrameCounts = finished;
+	}
+
+	@Subscribe
+	public void onGameTick(GameTick event)
+	{
+		showCounts(lastFrameCounts);
+	}
+
+	/**
+	 * Counts one entity or item that the group at this index highlights in the frame being drawn.
+	 */
+	void countHighlighted(int groupIndex)
+	{
+		// Groups added since the frame started aren't counted until the next one
+		if (groupIndex < frameCounts.length)
+		{
+			frameCounts[groupIndex]++;
+		}
+	}
+
+	/**
+	 * Sends the panel the highlight counts, if they changed.
+	 */
+	private void showCounts(int[] counts)
+	{
+		if (Arrays.equals(counts, shownCounts))
+		{
+			return;
+		}
+
+		int[] shown = counts.clone();
+		shownCounts = shown;
+		SwingUtilities.invokeLater(() ->
+		{
+			if (panel != null)
+			{
+				panel.setHighlightCounts(shown);
+			}
+		});
 	}
 
 	/**
@@ -406,7 +552,7 @@ public class CustomEntityHighlightPlugin extends Plugin
 		}
 		catch (JsonParseException e)
 		{
-			log.warn("Unable to parse saved highlight groups", e);
+			log.warn("Unable to parse saved highlights", e);
 		}
 		return new ArrayList<>();
 	}
@@ -433,6 +579,91 @@ public class CustomEntityHighlightPlugin extends Plugin
 	BitSet getMatchingGroups(ObjectComposition current)
 	{
 		return nullIfEmpty(objectMatches(current.getId()));
+	}
+
+	/**
+	 * Returns the indexes of the groups that match an item in an inventory or bank, or null if none do.
+	 * Noted items and bank placeholders match as the item they stand for.
+	 */
+	BitSet getItemMatchingGroups(int itemId)
+	{
+		if (matchers.isEmpty())
+		{
+			return null;
+		}
+
+		return nullIfEmpty(itemMatches.computeIfAbsent(itemId, id ->
+		{
+			ItemComposition comp = client.getItemDefinition(itemManager.canonicalize(id));
+			if (comp == null)
+			{
+				return new BitSet();
+			}
+
+			// Only item groups match items. Every item can be used, so items count as interactable whatever
+			// options they list.
+			BitSet matches = new BitSet();
+			for (int i = 0; i < matchers.size(); i++)
+			{
+				GroupMatcher matcher = matchers.get(i);
+				if (matcher.isItemHighlight() && matcher.matches(comp.getName(), comp.getInventoryActions()))
+				{
+					matches.set(i);
+				}
+			}
+			return matches;
+		}));
+	}
+
+	/**
+	 * Whether an item passes an item group's additional filters. Checked as the item is drawn rather than cached,
+	 * since Grand Exchange prices load after startup and change over time; each check is only a lookup.
+	 * Noted items and bank placeholders are priced and slotted as the item they stand for.
+	 */
+	boolean passesItemFilters(HighlightGroup group, int itemId, int quantity)
+	{
+		if (group.isQuantityFilter() && !group.getQuantityComparisonOrDefault().test(quantity, group.getQuantityValue()))
+		{
+			return false;
+		}
+		if (!group.isPriceFilter() && !group.isSlotFilter())
+		{
+			return true;
+		}
+
+		int id = itemManager.canonicalize(itemId);
+		if (group.isPriceFilter()
+			&& !group.getPriceComparisonOrDefault().test(itemPrice(id, group.getPriceSourceOrDefault()), group.getPriceValue()))
+		{
+			return false;
+		}
+		if (group.isSlotFilter())
+		{
+			ItemStats stats = itemManager.getItemStats(id);
+			ItemEquipmentStats equipment = stats != null && stats.isEquipable() ? stats.getEquipment() : null;
+			return equipment != null && group.getItemSlotOrDefault().accepts(equipment.getSlot());
+		}
+		return true;
+	}
+
+	private long itemPrice(int id, PriceSource source)
+	{
+		switch (source)
+		{
+			case HA:
+				return haPrice(id);
+			case HIGHEST:
+				return Math.max(itemManager.getItemPrice(id), haPrice(id));
+			case GE:
+			default:
+				return itemManager.getItemPrice(id);
+		}
+	}
+
+	private int haPrice(int id)
+	{
+		ItemComposition comp = client.getItemDefinition(id);
+		return comp != null ? comp.getHaPrice() : 0;
 	}
 
 	/**
@@ -498,6 +729,7 @@ public class CustomEntityHighlightPlugin extends Plugin
 			matchers = loadedMatchers;
 			npcMatches.clear();
 			objectMatches.clear();
+			itemMatches.clear();
 			otherFollowerMatches.clear();
 			npcMatchResults.clear();
 			objectMatchResults.clear();
@@ -639,12 +871,16 @@ public class CustomEntityHighlightPlugin extends Plugin
 		return false;
 	}
 
+	/**
+	 * Returns the indexes of the object groups that match an NPC or object definition.
+	 */
 	private BitSet matchingGroups(String name, String[] actions, boolean clickable)
 	{
 		BitSet matches = new BitSet();
 		for (int i = 0; i < matchers.size(); i++)
 		{
-			if (matchers.get(i).matches(name, actions, clickable))
+			GroupMatcher matcher = matchers.get(i);
+			if (!matcher.isItemHighlight() && matcher.matches(name, actions, clickable))
 			{
 				matches.set(i);
 			}

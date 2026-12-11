@@ -1,6 +1,7 @@
 package com.customentityhighlight;
 
 import java.util.Arrays;
+import java.util.function.Function;
 import java.util.regex.MatchResult;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -11,6 +12,7 @@ import org.junit.Test;
 public class GroupMatcherTest
 {
 	private static final String[] BANKER_ACTIONS = {"Talk-to", "Bank", "Collect", null, null};
+	private static final Function<LabelVariable, String> NO_VARIABLES = variable -> null;
 
 	private static GroupMatcher matcher(String options, String names)
 	{
@@ -88,21 +90,56 @@ public class GroupMatcherTest
 	public void expandsLabelReferences()
 	{
 		MatchResult rocks = matcher("", "/(iron|steel) (rocks)/").match("<col=ffff>Steel rocks</col>", null);
-		assertEquals("Steel ore", GroupMatcher.expandLabel("$1 ore", rocks));
-		assertEquals("rocks: Steel rocks", GroupMatcher.expandLabel("$2: $0", rocks));
+		assertEquals("Steel ore", GroupMatcher.expandLabel("$1 ore", rocks, NO_VARIABLES));
+		assertEquals("rocks: Steel rocks", GroupMatcher.expandLabel("$2: $0", rocks, NO_VARIABLES));
 		// $12 is group 1 then a literal 2, and groups the entry doesn't have are left as written
-		assertEquals("Steel2 $3", GroupMatcher.expandLabel("$12 $3", rocks));
+		assertEquals("Steel2 $3", GroupMatcher.expandLabel("$12 $3", rocks, NO_VARIABLES));
 
 		// Groups that captured nothing give nothing
 		MatchResult optional = matcher("/coll(ect)?(-all)?/", "").match("Banker", BANKER_ACTIONS);
-		assertEquals("ect", GroupMatcher.expandLabel("$1$2", optional));
+		assertEquals("ect", GroupMatcher.expandLabel("$1$2", optional, NO_VARIABLES));
 
 		// Entries that aren't regexes only have $0
 		MatchResult wildcard = matcher("", "bank*").match("Banker", null);
-		assertEquals("Banker $1", GroupMatcher.expandLabel("$0 $1", wildcard));
+		assertEquals("Banker $1", GroupMatcher.expandLabel("$0 $1", wildcard, NO_VARIABLES));
+
+		// Without a match, references are left as written
+		assertEquals("$1 ore", GroupMatcher.expandLabel("$1 ore", null, NO_VARIABLES));
 
 		assertTrue(GroupMatcher.hasLabelReferences("$1 ore"));
 		assertFalse(GroupMatcher.hasLabelReferences("$ ore"));
+	}
+
+	@Test
+	public void expandsLabelVariables()
+	{
+		Function<LabelVariable, String> guard = variable ->
+		{
+			switch (variable)
+			{
+				case NAME:
+					return "Guard";
+				case LEVEL:
+					return "21";
+				case HEALTH_PERCENT:
+					return "50%";
+				default:
+					// No value, e.g. health while no health bar is showing
+					return null;
+			}
+		};
+
+		assertEquals("Guard (lvl 21) 50%", GroupMatcher.expandLabel("{name} (lvl {level}) {hp%}", null, guard));
+		// Keys ignore case, variables without a value give nothing, and unknown variables are left as written
+		assertEquals("Guard  {foo} {}", GroupMatcher.expandLabel("{NAME} {hp} {foo} {}", null, guard));
+
+		// Variables and references mix
+		MatchResult rocks = matcher("", "/(iron|steel) (rocks)/").match("Steel rocks", null);
+		assertEquals("Steel: Guard", GroupMatcher.expandLabel("$1: {name}", rocks, guard));
+
+		assertTrue(GroupMatcher.hasLabelVariables("hp: {hp%}"));
+		assertFalse(GroupMatcher.hasLabelVariables("{foo} $1"));
+		assertFalse(GroupMatcher.hasLabelReferences("{name}"));
 	}
 
 	@Test
@@ -181,5 +218,19 @@ public class GroupMatcherTest
 	public void sameEntriesGiveEqualMatchers()
 	{
 		assertTrue(matcher("bank, collect", "banker").equals(matcher(" bank ,collect", "banker")));
+	}
+
+	@Test
+	public void groupTypeIsPartOfTheMatcher()
+	{
+		HighlightGroup objects = new HighlightGroup();
+		objects.setEntityNames("shark");
+		HighlightGroup items = HighlightGroup.newItemGroup();
+		items.setEntityNames("shark");
+
+		// Turning a group into an item group must clear the plugin's cached matches
+		assertFalse(GroupMatcher.of(objects).equals(GroupMatcher.of(items)));
+		assertFalse(GroupMatcher.of(objects).isItemHighlight());
+		assertTrue(GroupMatcher.of(items).isItemHighlight());
 	}
 }
