@@ -233,4 +233,48 @@ public class GroupMatcherTest
 		assertFalse(GroupMatcher.of(objects).isItemHighlight());
 		assertTrue(GroupMatcher.of(items).isItemHighlight());
 	}
+
+	@Test
+	public void literalEntriesMatchOnlyTheirName()
+	{
+		assertEquals("Banker", GroupMatcher.literalEntry("Banker"));
+		assertEquals("Super restore(4)", GroupMatcher.literalEntry("Super restore(4)"));
+
+		// Names that would be read as a list, wildcard, exclusion or regex are escaped
+		String[] names = {"Bob, the cat", "Star*", "-Ghost", "/slash/", "a/, b"};
+		for (String name : names)
+		{
+			String entry = GroupMatcher.literalEntry(name);
+			GroupMatcher matcher = matcher("", entry);
+			assertEquals(name, Arrays.asList(entry), GroupMatcher.splitEntries(entry));
+			assertTrue(name, matcher.matches(name, null));
+			assertFalse(name, matcher.matches(name + "x", null));
+		}
+		assertFalse(matcher("", GroupMatcher.literalEntry("Star*")).matches("Starfish", null));
+	}
+
+	@Test
+	public void addsEntriesOnNewLines()
+	{
+		assertEquals("Banker", GroupMatcher.addEntry("", "Banker"));
+		assertEquals("Banker", GroupMatcher.addEntry(null, "Banker"));
+		assertEquals("bank booth\nBanker", GroupMatcher.addEntry("bank booth", "Banker"));
+		assertEquals("bank booth, chest\nBanker", GroupMatcher.addEntry("bank booth, chest,\n", "Banker"));
+		// Already listed, in any case
+		assertEquals("banker, chest", GroupMatcher.addEntry("banker, chest", "Banker"));
+	}
+
+	@Test
+	public void removesEntriesKeepingTheRest()
+	{
+		assertEquals("a, c", GroupMatcher.removeEntry("a, b, c", "B"));
+		assertEquals("a", GroupMatcher.removeEntry("a, b", "b"));
+		assertEquals("b", GroupMatcher.removeEntry("a\nb", "a"));
+		assertEquals("a\nc", GroupMatcher.removeEntry("a\nb\nc", "b"));
+		assertEquals("", GroupMatcher.removeEntry("b", "b"));
+		assertEquals("a\nc", GroupMatcher.removeEntry("a\n/b\\, x/\nc", "/b\\, x/"));
+		// Every copy goes, and other entries are left alone
+		assertEquals("a", GroupMatcher.removeEntry("b, a, b", "b"));
+		assertEquals("a, b*", GroupMatcher.removeEntry("a, b*", "b"));
+	}
 }

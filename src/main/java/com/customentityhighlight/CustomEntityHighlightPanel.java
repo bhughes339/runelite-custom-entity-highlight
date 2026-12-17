@@ -237,6 +237,29 @@ class CustomEntityHighlightPanel extends PluginPanel
 	}
 
 	/**
+	 * Adds a Names entry on a new line, or removes it, for the group at this index, if it is still a group of the
+	 * given type. Does nothing if the entry is already listed or already gone.
+	 */
+	void setNameListed(int index, HighlightType type, String entry, boolean listed)
+	{
+		if (index >= groups.size() || groups.get(index).getTypeOrDefault() != type)
+		{
+			// The groups changed since the menu was opened
+			return;
+		}
+
+		HighlightGroup group = groups.get(index);
+		String names = listed ? GroupMatcher.addEntry(group.getEntityNames(), entry)
+			: GroupMatcher.removeEntry(group.getEntityNames(), entry);
+		if (!names.equals(group.getEntityNames()))
+		{
+			group.setEntityNames(names);
+			save();
+			rebuild();
+		}
+	}
+
+	/**
 	 * Adds the group on the clipboard, if it holds one exported by {@link #exportGroup}.
 	 */
 	private void importGroup()
