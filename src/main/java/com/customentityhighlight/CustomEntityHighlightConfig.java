@@ -23,4 +23,17 @@ public interface CustomEntityHighlightConfig extends Config
 	{
 		return "";
 	}
+
+	@ConfigItem(
+		keyName = "contextMenuWhitelist",
+		name = "Context Menu Whitelist",
+		description = "Highlights to list in the shift-right-click menu, by name, separated by commas or new lines. "
+			+ "Start a name with object: or item: to only list the highlight of that type, e.g. item:Herbs. "
+			+ "Leave blank to list every highlight.",
+		position = 0
+	)
+	default String contextMenuWhitelist()
+	{
+		return "";
+	}
 }

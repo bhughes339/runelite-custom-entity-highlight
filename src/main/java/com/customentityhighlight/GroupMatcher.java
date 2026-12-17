@@ -82,6 +82,96 @@ class GroupMatcher
 	}
 
 	/**
+	 * Returns an entry that matches exactly this name. Names that would otherwise be read as a list, wildcard,
+	 * exclusion or regex are written as a regex with every symbol escaped.
+	 */
+	static String literalEntry(String name)
+	{
+		String entry = name.trim();
+		boolean special = entry.contains(",") || entry.contains("\n") || entry.contains("*")
+			|| isExclusion(entry) || isRegex(entry);
+		if (!special)
+		{
+			return entry;
+		}
+
+		// Escaping every symbol also means no / inside is followed by a comma, which would end the regex early
+		StringBuilder regex = new StringBuilder("/");
+		for (char c : entry.toCharArray())
+		{
+			if (!Character.isLetterOrDigit(c) && c != ' ')
+			{
+				regex.append('\\');
+			}
+			regex.append(c);
+		}
+		return regex.append('/').toString();
+	}
+
+	/**
+	 * Whether the entry list has this entry, in any case.
+	 */
+	static boolean hasEntry(String text, String entry)
+	{
+		for (String e : splitEntries(text))
+		{
+			if (e.equalsIgnoreCase(entry))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Returns the entry list with the entry added on a new line, or unchanged if it already has that entry.
+	 */
+	static String addEntry(String text, String entry)
+	{
+		String existing = Strings.nullToEmpty(text);
+		if (hasEntry(existing, entry))
+		{
+			return existing;
+		}
+
+		String trimmed = trimTrailingSeparators(existing);
+		return trimmed.isEmpty() ? entry : trimmed + "\n" + entry;
+	}
+
+	/**
+	 * Returns the entry list without every copy of the entry, in any case. The other entries keep their layout.
+	 */
+	static String removeEntry(String text, String entry)
+	{
+		String existing = Strings.nullToEmpty(text);
+		StringBuilder result = new StringBuilder();
+		int last = 0;
+		Matcher matcher = ENTRY.matcher(existing);
+		while (matcher.find())
+		{
+			String found = matcher.group(1) != null ? matcher.group(1) : matcher.group(2).trim();
+			if (found.equalsIgnoreCase(entry))
+			{
+				// The match runs through the separator after the entry, so the rest of its line stays as it was
+				result.append(existing, last, matcher.start());
+				last = matcher.end();
+			}
+		}
+		if (last == 0)
+		{
+			return existing;
+		}
+		result.append(existing, last, existing.length());
+		// Removing the first entry leaves the space after its comma
+		return trimTrailingSeparators(result.toString()).replaceAll("^[\\s,]+", "");
+	}
+
+	private static String trimTrailingSeparators(String text)
+	{
+		return text.replaceAll("[\\s,]+$", "");
+	}
+
+	/**
 	 * Returns a message for each regex entry in the text that doesn't compile.
 	 */
 	static List<String> invalidEntries(String text)

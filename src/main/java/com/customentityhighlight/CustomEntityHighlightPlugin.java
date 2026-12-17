@@ -15,6 +15,7 @@ import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.IntFunction;
@@ -29,6 +30,7 @@ import net.runelite.api.Client;
 import net.runelite.api.GameObject;
 import net.runelite.api.GameState;
 import net.runelite.api.ItemComposition;
+import net.runelite.api.KeyCode;
 import net.runelite.api.Menu;
 import net.runelite.api.MenuAction;
 import net.runelite.api.MenuEntry;
@@ -48,6 +50,7 @@ import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.GroundObjectDespawned;
 import net.runelite.api.events.GroundObjectSpawned;
+import net.runelite.api.events.MenuOpened;
 import net.runelite.api.events.NpcChanged;
 import net.runelite.api.events.NpcDespawned;
 import net.runelite.api.events.NpcSpawned;
@@ -70,7 +73,9 @@ import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.ui.ClientToolbar;
 import net.runelite.client.ui.NavigationButton;
 import net.runelite.client.ui.overlay.OverlayManager;
+import net.runelite.client.util.ColorUtil;
 import net.runelite.client.util.ImageUtil;
+import net.runelite.client.util.Text;
 
 @Slf4j
 @PluginDescriptor(
@@ -87,6 +92,13 @@ public class CustomEntityHighlightPlugin extends Plugin
 	private static final Set<MenuAction> OBJECT_OPTIONS = EnumSet.of(MenuAction.GAME_OBJECT_FIRST_OPTION,
 		MenuAction.GAME_OBJECT_SECOND_OPTION, MenuAction.GAME_OBJECT_THIRD_OPTION,
 		MenuAction.GAME_OBJECT_FOURTH_OPTION, MenuAction.GAME_OBJECT_FIFTH_OPTION);
+
+	private static final String MENU_OPTION = "Custom Entity Highlight";
+	private static final String ADD_OPTION = "Add to";
+	private static final String REMOVE_OPTION = "Remove from";
+	private static final String EXAMINE = "Examine";
+	// Unnamed definitions are named "null" in the cache
+	private static final String NULL_NAME = "null";
 
 	private static final Type GROUP_LIST_TYPE = new TypeToken<List<HighlightGroup>>()
 	{
@@ -446,6 +458,134 @@ public class CustomEntityHighlightPlugin extends Plugin
 				return;
 			}
 		}
+	}
+
+	/**
+	 * On shift-right-click, adds an entry beside each NPC's, object's and item's Examine with a submenu of the
+	 * highlights of that kind allowed by the Context Menu Whitelist, which adds its name to the chosen highlight's
+	 * Names, or removes it if it's listed.
+	 */
+	@Subscribe
+	public void onMenuOpened(MenuOpened event)
+	{
+		if (!client.isKeyPressed(KeyCode.KC_SHIFT) || groups.isEmpty())
+		{
+			return;
+		}
+
+		ContextMenuWhitelist whitelist = new ContextMenuWhitelist(config.contextMenuWhitelist());
+
+		// From the top down, so the entries added below an entry don't move the ones still to come
+		MenuEntry[] entries = event.getMenuEntries();
+		for (int i = entries.length - 1; i >= 0; i--)
+		{
+			MenuEntry entry = entries[i];
+			String name = examinedName(entry);
+			if (name == null)
+			{
+				continue;
+			}
+
+			HighlightType type = isItemEntry(entry) ? HighlightType.ITEM : HighlightType.OBJECT;
+			// Names match in any case, so they're added in lowercase
+			addHighlightMenu(i, entry.getTarget(), GroupMatcher.literalEntry(name.toLowerCase(Locale.ROOT)), type,
+				whitelist);
+		}
+	}
+
+	private void addHighlightMenu(int index, String target, String nameEntry, HighlightType type,
+		ContextMenuWhitelist whitelist)
+	{
+		Menu submenu = null;
+		for (int g = 0; g < groups.size(); g++)
+		{
+			HighlightGroup group = groups.get(g);
+			if (group.getTypeOrDefault() != type || !whitelist.allows(group))
+			{
+				continue;
+			}
+
+			if (submenu == null)
+			{
+				submenu = client.getMenu().createMenuEntry(index)
+					.setOption(MENU_OPTION)
+					.setTarget(target)
+					.setType(MenuAction.RUNELITE)
+					.createSubMenu();
+			}
+
+			int groupIndex = g;
+			boolean listed = GroupMatcher.hasEntry(group.getEntityNames(), nameEntry);
+			// Each added below the last, so the submenu lists the highlights in the panel's order
+			submenu.createMenuEntry(0)
+				.setOption(listed ? REMOVE_OPTION : ADD_OPTION)
+				.setTarget(ColorUtil.wrapWithColorTag(Text.escapeJagex(group.getName()), group.getHighlightColorValue()))
+				.setType(MenuAction.RUNELITE)
+				.onClick(e -> SwingUtilities.invokeLater(() ->
+				{
+					if (panel != null)
+					{
+						panel.setNameListed(groupIndex, type, nameEntry, !listed);
+					}
+				}));
+		}
+	}
+
+	/**
+	 * Returns the name, without tags, of the NPC, object or item an Examine entry is for, or null if the entry isn't
+	 * one or the thing has no name.
+	 */
+	private String examinedName(MenuEntry entry)
+	{
+		String name;
+		switch (entry.getType())
+		{
+			case EXAMINE_NPC:
+			{
+				NPC npc = entry.getNpc();
+				NPCComposition comp = npc != null ? npc.getTransformedComposition() : null;
+				name = comp != null ? comp.getName() : null;
+				break;
+			}
+			case EXAMINE_OBJECT:
+			{
+				ObjectComposition comp = getCurrentComposition(entry.getIdentifier());
+				name = comp != null ? comp.getName() : null;
+				break;
+			}
+			case EXAMINE_ITEM_GROUND:
+				name = itemName(entry.getIdentifier());
+				break;
+			default:
+				name = isItemEntry(entry) ? itemName(entry.getItemId()) : null;
+				break;
+		}
+
+		if (name == null)
+		{
+			return null;
+		}
+		name = Text.removeTags(name).trim();
+		return name.isEmpty() || NULL_NAME.equals(name) ? null : name;
+	}
+
+	/**
+	 * Whether the entry is a ground item's Examine, or the Examine of an item in an interface such as the inventory
+	 * or bank.
+	 */
+	private static boolean isItemEntry(MenuEntry entry)
+	{
+		return entry.getType() == MenuAction.EXAMINE_ITEM_GROUND
+			|| (entry.getWidget() != null && entry.getItemId() >= 0 && EXAMINE.equals(Text.removeTags(entry.getOption())));
+	}
+
+	/**
+	 * Returns the name of the item, or of the item a noted item or bank placeholder stands for.
+	 */
+	private String itemName(int itemId)
+	{
+		ItemComposition comp = client.getItemDefinition(itemManager.canonicalize(itemId));
+		return comp != null ? comp.getName() : null;
 	}
 
 	private static boolean isSameEntity(MenuEntry entry, MenuEntry top, boolean isNpc)

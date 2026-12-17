@@ -237,6 +237,29 @@ class CustomEntityHighlightPanel extends PluginPanel
 	}
 
 	/**
+	 * Adds a Names entry on a new line, or removes it, for the group at this index, if it is still a group of the
+	 * given type. Does nothing if the entry is already listed or already gone.
+	 */
+	void setNameListed(int index, HighlightType type, String entry, boolean listed)
+	{
+		if (index >= groups.size() || groups.get(index).getTypeOrDefault() != type)
+		{
+			// The groups changed since the menu was opened
+			return;
+		}
+
+		HighlightGroup group = groups.get(index);
+		String names = listed ? GroupMatcher.addEntry(group.getEntityNames(), entry)
+			: GroupMatcher.removeEntry(group.getEntityNames(), entry);
+		if (!names.equals(group.getEntityNames()))
+		{
+			group.setEntityNames(names);
+			save();
+			rebuild();
+		}
+	}
+
+	/**
 	 * Adds the group on the clipboard, if it holds one exported by {@link #exportGroup}.
 	 */
 	private void importGroup()
@@ -585,7 +608,7 @@ class CustomEntityHighlightPanel extends PluginPanel
 		style.setToolTipText("<html>Outline: traces the model<br>Hull: border around the model<br>"
 			+ "Area: model filled in, no border<br>Clickbox: the exact area you can click<br>Tile: the tiles it stands on<br>"
 			+ "True tile: an NPC's actual tiles, which its model lags behind while walking<br>"
-			+ "None: no highlight, only the label if Show labels is on</html>");
+			+ "None: no highlight, only the label if labels are shown</html>");
 		style.addActionListener(e ->
 		{
 			group.setStyle((HighlightStyle) style.getSelectedItem());
@@ -598,19 +621,7 @@ class CustomEntityHighlightPanel extends PluginPanel
 		addRow(body, row++, "Fill", colorButton("Fill color", group.getFillColorValue(),
 			color -> group.setFillColor(color.getRGB())));
 
-		// Advanced: rows hidden until expanded; they stay in the same grid so their labels line up.
-		// Its title uses the regular font, a step up from the rows' small font.
-		JPanel advancedHeader = new JPanel(new BorderLayout(2, 0));
-		advancedHeader.setOpaque(false);
-		advancedHeader.setBorder(new EmptyBorder(4, 0, 0, 0));
-		JButton advancedToggle = iconButton(null);
-		advancedHeader.add(advancedToggle, BorderLayout.WEST);
-		JLabel advancedTitle = new JLabel("Advanced");
-		advancedTitle.setFont(FontManager.getRunescapeFont());
-		advancedTitle.setForeground(Color.WHITE);
-		advancedHeader.add(advancedTitle, BorderLayout.CENTER);
-		addWideRow(body, row++, advancedHeader);
-
+		JButton advancedToggle = addAdvancedHeader(body, row++);
 		List<JComponent> advanced = new ArrayList<>();
 
 		advanced.addAll(addRow(body, row++, "Width", spinner(group.getBorderWidth(), HighlightGroup.MIN_BORDER_WIDTH,
@@ -629,10 +640,13 @@ class CustomEntityHighlightPanel extends PluginPanel
 			+ "option<br>for matched NPCs and objects. Names entries aren't used.</html>");
 		advanced.addAll(addRow(body, row++, "", swap));
 
-		advanced.addAll(addRow(body, row++, "", checkBox("Show labels", group.isShowNames(), group::setShowNames)));
+		advanced.add(addWideRow(body, row++, sectionTitle("Label")));
+		JCheckBox showLabels = checkBox(null, group.isShowNames(), group::setShowNames);
+		showLabels.setToolTipText("Draw a label on each highlighted NPC and object");
+		advanced.addAll(addRow(body, row++, "Show", showLabels));
 
 		JTextField customLabel = new JTextField(group.getCustomLabel());
-		customLabel.setToolTipText("<html>Text shown when Label is Custom. Leave blank to show the entity's name.<br>"
+		customLabel.setToolTipText("<html>Text shown when Value is Custom. Leave blank to show the entity's name.<br>"
 			+ "$1 to $9 show what a matching regex entry's groups captured, and $0 the whole matched text.<br>"
 			+ "{name}, {level}, {index}, {hp}, {hp%} and {size} show an NPC's name, combat level, scene index,<br>"
 			+ "health, health percent and size in tiles. Health shows only while its health bar does.<br>"
@@ -642,7 +656,7 @@ class CustomEntityHighlightPanel extends PluginPanel
 
 		JComboBox<LabelSource> labelSource = new JComboBox<>(LabelSource.values());
 		labelSource.setSelectedItem(group.getLabelSourceOrDefault());
-		labelSource.setToolTipText("<html>Text drawn when Show labels is on<br>Name: the NPC or object name<br>"
+		labelSource.setToolTipText("<html>Text drawn when labels are shown<br>Name: the NPC or object name<br>"
 			+ "Match: the option the first matching Options entry matched, or else the name<br>Custom: the text below</html>");
 		labelSource.addActionListener(e ->
 		{
@@ -651,7 +665,7 @@ class CustomEntityHighlightPanel extends PluginPanel
 			customLabel.setEnabled(selected == LabelSource.CUSTOM);
 			save();
 		});
-		advanced.addAll(addRow(body, row++, "Label", labelSource));
+		advanced.addAll(addRow(body, row++, "Value", labelSource));
 		advanced.addAll(addRow(body, row++, "Text", customLabel));
 
 		JComboBox<LabelPosition> labelPosition = new JComboBox<>(LabelPosition.values());
@@ -682,21 +696,46 @@ class CustomEntityHighlightPanel extends PluginPanel
 		labelColorRow.add(labelColor, BorderLayout.CENTER);
 		advanced.addAll(addRow(body, row++, "Color", labelColorRow));
 
-		JButton toggleKey = keybindButton(group.getToggleKeybind(), group::setToggleKeybind);
-		toggleKey.setToolTipText("<html>Press this in game to turn the highlight on or off.<br>Click, then press a key "
-			+ "or combination, e.g. Ctrl+H. Clicking clears it.<br>Plain keys are also caught while typing in chat.</html>");
-		advanced.addAll(addRow(body, row, "Toggle", toggleKey));
+		addKeybindRows(body, row, group, advanced);
+		bindAdvancedToggle(group, advancedToggle, advanced);
+	}
+
+	/**
+	 * Adds the Advanced title, whose button is set up by {@link #bindAdvancedToggle} to show and hide the rows
+	 * after it. Those rows stay in the same grid so their labels line up with the rows above. The title uses the
+	 * regular font, a step up from the rows' small font.
+	 */
+	private JButton addAdvancedHeader(JPanel body, int row)
+	{
+		JPanel header = new JPanel(new BorderLayout(2, 0));
+		header.setOpaque(false);
+		header.setBorder(new EmptyBorder(4, 0, 0, 0));
+		JButton toggle = iconButton(null);
+		header.add(toggle, BorderLayout.WEST);
+		JLabel title = new JLabel("Advanced");
+		title.setFont(FontManager.getRunescapeFont());
+		title.setForeground(Color.WHITE);
+		header.add(title, BorderLayout.CENTER);
+		addWideRow(body, row, header);
+		return toggle;
+	}
+
+	/**
+	 * Makes the Advanced title's button show and hide the advanced rows, which start as the group last left them.
+	 */
+	private void bindAdvancedToggle(HighlightGroup group, JButton toggle, List<JComponent> advanced)
+	{
 		Runnable showAdvanced = () ->
 		{
 			for (JComponent component : advanced)
 			{
 				component.setVisible(group.isAdvancedExpanded());
 			}
-			advancedToggle.setIcon(new ChevronIcon(group.isAdvancedExpanded()));
-			advancedToggle.setToolTipText(group.isAdvancedExpanded() ? "Hide advanced settings" : "Show advanced settings");
+			toggle.setIcon(new ChevronIcon(group.isAdvancedExpanded()));
+			toggle.setToolTipText(group.isAdvancedExpanded() ? "Hide advanced settings" : "Show advanced settings");
 		};
 		showAdvanced.run();
-		advancedToggle.addActionListener(e ->
+		toggle.addActionListener(e ->
 		{
 			group.setAdvancedExpanded(!group.isAdvancedExpanded());
 			showAdvanced.run();
@@ -704,6 +743,31 @@ class CustomEntityHighlightPanel extends PluginPanel
 			repaint();
 			save();
 		});
+	}
+
+	/**
+	 * Adds the Keybinds title and the toggle keybind's row, at this row and the next, to the advanced rows.
+	 */
+	private void addKeybindRows(JPanel body, int row, HighlightGroup group, List<JComponent> advanced)
+	{
+		advanced.add(addWideRow(body, row++, sectionTitle("Keybinds")));
+
+		JButton toggleKey = keybindButton(group.getToggleKeybind(), group::setToggleKeybind);
+		toggleKey.setToolTipText("<html>Press this in game to turn the highlight on or off.<br>Click, then press a key "
+			+ "or combination, e.g. Ctrl+H. Clicking clears it.<br>Plain keys are also caught while typing in chat.</html>");
+		advanced.addAll(addRow(body, row, "Toggle", toggleKey));
+	}
+
+	/**
+	 * The title of a section within a group's settings, e.g. Label or Additional Filters.
+	 */
+	private static JLabel sectionTitle(String text)
+	{
+		JLabel title = new JLabel(text);
+		title.setFont(FontManager.getRunescapeFont());
+		title.setForeground(Color.WHITE);
+		title.setBorder(new EmptyBorder(6, 0, 0, 0));
+		return title;
 	}
 
 	/**
@@ -743,43 +807,40 @@ class CustomEntityHighlightPanel extends PluginPanel
 			color -> group.setHighlightColor(color.getRGB())));
 		addRow(body, row++, "Fill", colorButton("Fill color", group.getFillColorValue(),
 			color -> group.setFillColor(color.getRGB())));
+		JButton advancedToggle = addAdvancedHeader(body, row++);
+		List<JComponent> advanced = new ArrayList<>();
+
 		JSpinner width = spinner(group.getBorderWidth(), HighlightGroup.MIN_BORDER_WIDTH,
 			HighlightGroup.MAX_BORDER_WIDTH, group::setBorderWidth);
 		width.setToolTipText("How thick the square outline and the underline are");
-		addRow(body, row++, "Width", width);
-
-		JButton toggleKey = keybindButton(group.getToggleKeybind(), group::setToggleKeybind);
-		toggleKey.setToolTipText("<html>Press this in game to turn the highlight on or off.<br>Click, then press a key "
-			+ "or combination, e.g. Ctrl+H. Clicking clears it.<br>Plain keys are also caught while typing in chat.</html>");
-		addRow(body, row++, "Toggle", toggleKey);
+		advanced.addAll(addRow(body, row++, "Width", width));
 
 		// Additional filters, each off until its switch is turned on
-		JLabel filtersTitle = new JLabel("Additional Filters");
-		filtersTitle.setFont(FontManager.getRunescapeFont());
-		filtersTitle.setForeground(Color.WHITE);
-		filtersTitle.setBorder(new EmptyBorder(6, 0, 0, 0));
-		addWideRow(body, row++, filtersTitle);
+		advanced.add(addWideRow(body, row++, sectionTitle("Additional Filters")));
 
-		addWideRow(body, row++, filter("Price",
+		advanced.add(addWideRow(body, row++, filter("Price",
 			"<html>Only highlight items whose price, for one item, compares this way.<br>GE: Grand Exchange price; "
 				+ "HA: high alchemy value; Highest: the higher of the two.<br>Untradeable items have a GE price of 0.</html>",
 			group.isPriceFilter(), group::setPriceFilter,
 			// All three don't fit on one row
 			comboBox(PriceSource.values(), group.getPriceSourceOrDefault(), group::setPriceSource),
 			comboBox(Comparison.values(), group.getPriceComparisonOrDefault(), group::setPriceComparison),
-			numberSpinner(group.getPriceValue(), group::setPriceValue)));
+			numberSpinner(group.getPriceValue(), group::setPriceValue))));
 
-		addWideRow(body, row++, filter("Equipment slot",
+		advanced.add(addWideRow(body, row++, filter("Equipment slot",
 			"<html>Only highlight items worn in this slot.<br>Any: every item that can be equipped.</html>",
 			group.isSlotFilter(), group::setSlotFilter, null,
-			comboBox(ItemSlot.values(), group.getItemSlotOrDefault(), group::setItemSlot)));
+			comboBox(ItemSlot.values(), group.getItemSlotOrDefault(), group::setItemSlot))));
 
-		addWideRow(body, row, filter("Quantity",
+		advanced.add(addWideRow(body, row++, filter("Quantity",
 			"<html>Only highlight stacks whose quantity compares this way.<br>Items that don't stack have a quantity "
 				+ "of 1, and bank placeholders 0.</html>",
 			group.isQuantityFilter(), group::setQuantityFilter, null,
 			comboBox(Comparison.values(), group.getQuantityComparisonOrDefault(), group::setQuantityComparison),
-			numberSpinner(group.getQuantityValue(), group::setQuantityValue)));
+			numberSpinner(group.getQuantityValue(), group::setQuantityValue))));
+
+		addKeybindRows(body, row, group, advanced);
+		bindAdvancedToggle(group, advancedToggle, advanced);
 	}
 
 	/**
@@ -1046,9 +1107,9 @@ class CustomEntityHighlightPanel extends PluginPanel
 	}
 
 	/**
-	 * Adds a row whose component spans both the label and component columns.
+	 * Adds a row whose component spans both the label and component columns, and returns the component.
 	 */
-	private static void addWideRow(JPanel body, int row, JComponent component)
+	private static JComponent addWideRow(JPanel body, int row, JComponent component)
 	{
 		GridBagConstraints c = new GridBagConstraints();
 		c.gridy = row;
@@ -1058,6 +1119,7 @@ class CustomEntityHighlightPanel extends PluginPanel
 		c.weightx = 1;
 		c.fill = GridBagConstraints.HORIZONTAL;
 		body.add(component, c);
+		return component;
 	}
 
 	/**
