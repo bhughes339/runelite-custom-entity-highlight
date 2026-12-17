@@ -462,7 +462,8 @@ public class CustomEntityHighlightPlugin extends Plugin
 
 	/**
 	 * On shift-right-click, adds an entry beside each NPC's, object's and item's Examine with a submenu of the
-	 * highlights of that kind, which adds its name to the chosen highlight's Names, or removes it if it's listed.
+	 * highlights of that kind allowed by the Context Menu Whitelist, which adds its name to the chosen highlight's
+	 * Names, or removes it if it's listed.
 	 */
 	@Subscribe
 	public void onMenuOpened(MenuOpened event)
@@ -471,6 +472,8 @@ public class CustomEntityHighlightPlugin extends Plugin
 		{
 			return;
 		}
+
+		ContextMenuWhitelist whitelist = new ContextMenuWhitelist(config.contextMenuWhitelist());
 
 		// From the top down, so the entries added below an entry don't move the ones still to come
 		MenuEntry[] entries = event.getMenuEntries();
@@ -485,17 +488,19 @@ public class CustomEntityHighlightPlugin extends Plugin
 
 			HighlightType type = isItemEntry(entry) ? HighlightType.ITEM : HighlightType.OBJECT;
 			// Names match in any case, so they're added in lowercase
-			addHighlightMenu(i, entry.getTarget(), GroupMatcher.literalEntry(name.toLowerCase(Locale.ROOT)), type);
+			addHighlightMenu(i, entry.getTarget(), GroupMatcher.literalEntry(name.toLowerCase(Locale.ROOT)), type,
+				whitelist);
 		}
 	}
 
-	private void addHighlightMenu(int index, String target, String nameEntry, HighlightType type)
+	private void addHighlightMenu(int index, String target, String nameEntry, HighlightType type,
+		ContextMenuWhitelist whitelist)
 	{
 		Menu submenu = null;
 		for (int g = 0; g < groups.size(); g++)
 		{
 			HighlightGroup group = groups.get(g);
-			if (group.getTypeOrDefault() != type)
+			if (group.getTypeOrDefault() != type || !whitelist.allows(group))
 			{
 				continue;
 			}
